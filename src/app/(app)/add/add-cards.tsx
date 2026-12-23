@@ -6,6 +6,7 @@ import { CardSearch, PrintingName } from "@/components/card-search";
 import { CardViewer } from "@/components/card-viewer";
 import { type LocationOption, LocationSelect } from "@/components/location-select";
 import { useAction } from "@/components/use-action";
+import { ImportList } from "./import-list";
 import type { CardDetail, CardHit } from "@/core/cards";
 import { CONDITIONS, type Condition, finishesOf } from "@/core/conditions";
 
@@ -31,6 +32,7 @@ export function AddCards({ locations }: { locations: LocationOption[] }) {
         <p className="pb-2 text-sm text-muted">These stay the same for every card you add.</p>
       </div>
       <div className="mt-6"><CardSearch autoFocus onPick={setPicked} /></div>
+      <ImportList locationId={locationId} condition={condition} />
 
       {added.length > 0 && (
         <section className="mt-8">
