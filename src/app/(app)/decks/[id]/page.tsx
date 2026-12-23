@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { requireUser } from "@/core/auth";
 import { allIds } from "@/core/deck-rules";
-import { listSetNames } from "@/core/deck-search";
+import { listSetNames, listTagCombos } from "@/core/deck-search";
 import { getDeck, loadDeckCards } from "@/core/decks";
 import { db } from "@/db";
 import { getGame } from "@/games";
@@ -24,7 +24,7 @@ export default async function Deck({ params }: PageProps<"/decks/[id]">) {
   const { me, deck } = await load((await params).id);
   const game = getGame(deck.game);
   const mine = deck.userId === me.id;
-  const [cards, sets] = await Promise.all([loadDeckCards(db, allIds(deck.doc)), mine ? listSetNames(db, deck.game) : []]);
+  const [cards, sets, combos] = await Promise.all([loadDeckCards(db, allIds(deck.doc)), mine ? listSetNames(db, deck.game) : [], mine ? listTagCombos(db, deck.game) : {}]);
   return (
     <DeckBuilder
       key={deck.id}
@@ -35,6 +35,7 @@ export default async function Deck({ params }: PageProps<"/decks/[id]">) {
       lists={game.listFormats.map(({ id, name, extension }) => ({ game: game.id, id, name, extension }))}
       initialCards={cards}
       sets={sets}
+      combos={combos}
     />
   );
 }

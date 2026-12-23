@@ -45,6 +45,18 @@ export interface CardFacts {
   typeLine: string;
   stats: { label: string; value: string }[];
   text: string;
+  icons: CardIcon[];
+}
+
+/** A picture for one fact about a card. */
+export interface CardIcon {
+  /** A file under public/icons/<game>/. */
+  src: string;
+  /** What it shows, such as "Attribute". It replaces the stat with that label where both would show. */
+  name: string;
+  text: string;
+  /** Written on the picture, for levels. */
+  count?: number;
 }
 
 /** The deckbuilder's settings for a game. Plain data, because the browser gets it too. */

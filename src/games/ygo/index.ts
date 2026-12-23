@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineGame } from "../types";
 import { loadCatalog } from "./catalog";
 import { deck, monsterPart } from "./deck";
+import { icons, levelName } from "./icons";
 import { ydk, ydke } from "./lists";
 
 const Attributes = z.object({
@@ -35,7 +36,7 @@ export const ygo = defineGame<YgoAttributes>({
     const isMonster = a.kind === "Monster";
     const stats: [string, string | number | null][] = [
       ["Attribute", a.attribute],
-      [a.frame.startsWith("xyz") ? "Rank" : "Level", a.level],
+      [levelName(a), a.level],
       ["Link", a.link],
       ["Link arrows", a.linkMarkers.join(", ") || null],
       ["Scale", a.scale],
@@ -47,6 +48,7 @@ export const ygo = defineGame<YgoAttributes>({
       typeLine: isMonster ? `${a.race} ${a.type}` : a.type,
       stats: stats.flatMap(([label, value]) => (value === null ? [] : [{ label, value: String(value) }])),
       text: a.text,
+      icons: icons(a),
     };
   },
   listFormats: [ydk, ydke],

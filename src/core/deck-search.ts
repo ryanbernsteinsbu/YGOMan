@@ -74,3 +74,13 @@ export async function searchDeckCards(db: Db, q: DeckQuery) {
 export const listSetNames = async (db: Db, game: string) =>
   (await db.selectDistinct({ name: printing.setName }).from(printing).innerJoin(card, eq(card.id, printing.cardId))
     .where(eq(card.game, game)).orderBy(asc(printing.setName))).map((r) => r.name);
+
+/** By filter id: every set of tags that real cards have. */
+export async function listTagCombos(db: Db, gameId: string): Promise<Record<string, string[][]>> {
+  const filters = getGame(gameId).deck.filters.filter((f) => f.kind === "tags");
+  return Object.fromEntries(await Promise.all(filters.map(async (f) => {
+    const rows = await db.selectDistinct({ tags: sql<string[]>`${card.attributes} -> ${f.field}::text` }).from(card)
+      .where(and(eq(card.game, gameId), sql`${card.formats} <> '{}'`));
+    return [f.id, rows.map((r) => r.tags)];
+  })));
+}

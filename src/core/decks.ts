@@ -11,11 +11,11 @@ import { cardsByListId, parseList } from "./lists";
 
 export function toDeckCard(c: typeof card.$inferSelect): DeckCard {
   const game = getGame(c.game);
-  const { stats, text, typeLine } = game.describe(c.attributes);
+  const { stats, text, typeLine, icons } = game.describe(c.attributes);
   const group = game.groupOf(c.attributes);
   const attributes = c.attributes as Record<string, number | null>;
   return {
-    id: c.id, name: c.name, typeLine, stats, text, price: c.price, copyKey: c.copyKey, formats: c.formats,
+    id: c.id, name: c.name, typeLine, stats, text, icons, price: c.price, copyKey: c.copyKey, formats: c.formats,
     zone: game.zoneOf(c.attributes), group: group?.group ?? null, part: group?.part ?? null,
     values: Object.fromEntries(game.deck.filters.filter((f) => f.kind === "range").map((f) => [f.id, attributes[f.field] ?? null])),
   };

@@ -1,4 +1,4 @@
-import type { DeckSettings, FormatRule } from "../games/types";
+import type { CardIcon, DeckSettings, FormatRule } from "../games/types";
 
 // Runs in the browser and on the server, so this file must not import the database.
 
@@ -17,6 +17,7 @@ export interface DeckCard {
   typeLine: string;
   stats: { label: string; value: string }[];
   text: string;
+  icons: CardIcon[];
   price: number | null;
   copyKey: string;
   /** Its home zone, or null if it can't be in a deck. */
@@ -132,6 +133,19 @@ export function sortDeck(doc: DeckDoc, cards: Cards, game: DeckSettings, by: str
 export function drawHand(ids: number[], size: number, random = Math.random): number[] {
   const pile = [...ids];
   return Array.from({ length: Math.min(size, pile.length) }, () => pile.splice(Math.floor(random() * pile.length), 1)[0]);
+}
+
+/**
+ * Turns one of a card's tags on or off in the search. Turning it on drops chosen tags that no
+ * card has together with it, so picking Synchro while Link is on switches to Synchro.
+ */
+export function toggleTag(chosen: string[], tag: string, combos: string[][]): string[] {
+  if (chosen.includes(tag)) return chosen.filter((t) => t !== tag);
+  const kept = [tag];
+  for (const t of chosen.toReversed()) {
+    if (combos.some((combo) => [...kept, t].every((x) => combo.includes(x)))) kept.push(t);
+  }
+  return [...chosen.filter((t) => kept.includes(t)), tag];
 }
 
 // --- Undo ---

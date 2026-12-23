@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
 import {
-  addAt, type Cards, change, type DeckCard, drawHand, emptyDeck, findProblems, move, redo, removeAt, setFlags, sortDeck, start, switchFormat, totalPoints, undo,
+  addAt, type Cards, change, type DeckCard, drawHand, emptyDeck, findProblems, move, redo, removeAt, setFlags, sortDeck, start, switchFormat, toggleTag, totalPoints, undo,
   whyNotAdd, whyNotMove,
 } from "@/core/deck-rules";
 import { deck as game } from "@/games/ygo/deck";
 
 const card = (id: number, name: string, more: Partial<DeckCard> = {}): DeckCard => ({
-  id, name, typeLine: "", stats: [], text: "", price: null, copyKey: name, zone: "main", group: "Monster", part: "Effect",
+  id, name, typeLine: "", stats: [], text: "", icons: [], price: null, copyKey: name, zone: "main", group: "Monster", part: "Effect",
   formats: { tcg: { limit: 3 }, genesys: { limit: 3, points: 30 } }, values: { atk: id * 100 }, ...more,
 });
 const cards: Cards = {
@@ -106,4 +106,14 @@ test("a test hand takes real cards without repeating one", () => {
   expect(drawHand([1, 2], 5)).toHaveLength(2);
   const pile = Array.from({ length: 40 }, (_, i) => i);
   for (let i = 0; i < 50; i++) expect(new Set(drawHand(pile, 5)).size).toBe(5);
+});
+
+test("choosing a tag drops the ones no card has with it", () => {
+  const combos = [["Link", "Effect"], ["Synchro", "Effect"], ["Synchro", "Tuner", "Effect"], ["Fusion", "Tuner"], ["Normal"]];
+  expect(toggleTag(["Link"], "Synchro", combos)).toEqual(["Synchro"]);
+  expect(toggleTag(["Effect", "Link"], "Synchro", combos)).toEqual(["Effect", "Synchro"]);
+  expect(toggleTag(["Synchro"], "Tuner", combos)).toEqual(["Synchro", "Tuner"]);
+  // Each pair exists here, but not all three together. The latest choices win.
+  expect(toggleTag(["Effect", "Tuner"], "Fusion", combos)).toEqual(["Tuner", "Fusion"]);
+  expect(toggleTag(["Effect", "Tuner"], "Tuner", combos)).toEqual(["Effect"]);
 });

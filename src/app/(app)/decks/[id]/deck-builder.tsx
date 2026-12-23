@@ -5,6 +5,7 @@ import { cardsForFormat, readDeckList, writeDeckList } from "@/app/actions";
 import { CardImage } from "@/components/card-image";
 import { ListInput, type ListFormatInfo, saveListText } from "@/components/list-text";
 import { useAction } from "@/components/use-action";
+import { useStoredFlag } from "@/components/use-stored-flag";
 import {
   addAt, allIds, type Cards, change, copies, type DeckCard, type DeckDoc, drawHand, findProblems, formatOf, type History, move, type Place, redo, removeAt,
   setFlags, sortDeck, start, switchFormat, totalPoints, undo, whyNotAdd, whyNotMove,
@@ -12,15 +13,16 @@ import {
 import type { DeckSave } from "@/core/decks";
 import type { DeckSettings } from "@/games/types";
 import { CardDetails } from "./card-details";
-import { type Hover, hoverProps, HoverWindow, TileFace } from "./card-tile";
+import { CardIcons, HoverWindow, TileFace } from "./card-tile";
 import { DeckSearch } from "./deck-search";
 import { useAutosave } from "./use-autosave";
+import { hoverProps, useHover } from "./use-hover";
 import { useLeaveWarning } from "./use-leave-warning";
 
 type Step = { do: (doc: DeckDoc) => DeckDoc } | "undo" | "redo";
 const reducer = (h: History<DeckDoc>, step: Step) => (step === "undo" ? undo(h) : step === "redo" ? redo(h) : change(h, step.do(h.now)));
 
-export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, sets }: {
+export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, sets, combos }: {
   deck: DeckSave & { id: number; version: number };
   /** The friend whose deck this is, or null if it's yours. */
   owner: string | null;
@@ -29,6 +31,7 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
   lists: ListFormatInfo[];
   initialCards: Cards;
   sets: string[];
+  combos: Record<string, string[][]>;
 }) {
   const readOnly = owner !== null;
   const [history, dispatch] = useReducer(reducer, deck.doc, start<DeckDoc>);
@@ -38,7 +41,8 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
   const [notes, setNotes] = useState(deck.notes);
   const [shared, setShared] = useState(deck.shared);
   const [message, setMessage] = useState<string | null>(null);
-  const [hover, setHover] = useState<Hover | null>(null);
+  const { hover, control: hovering } = useHover();
+  const [showIcons, setShowIcons] = useStoredFlag("card-icons");
   const [open, setOpen] = useState<{ card: DeckCard; place: Place | null } | null>(null);
   const [tab, setTab] = useState<"deck" | "search">("deck");
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -72,7 +76,7 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
     edit((d) => addAt(d, card.id, zone, index));
     return null;
   }
-  const remove = (place: Place) => { setHover(null); edit((d) => removeAt(d, place)); };
+  const remove = (place: Place) => { hovering.close(); edit((d) => removeAt(d, place)); };
   function moveCard(from: Place, to: Place): string | null {
     const no = from.zone === to.zone ? null : whyNotMove(doc, game, cards[doc.zones[from.zone][from.index]], to.zone);
     if (no) return refuse(no);
@@ -135,13 +139,13 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
           draggable={!readOnly}
           aria-label={`${card.name}${bad ? ", breaks the format's rules" : ""}${flags.length ? `, flags: ${flags.join(", ")}` : ""}`}
           className={`relative block w-full cursor-pointer rounded-[4%] ${bad ? "ring-3 ring-[#e5281b]" : ""}`}
-          {...hoverProps(card, setHover)}
+          {...hoverProps(card, hovering)}
           onPointerDown={(e) => { touch.current = e.pointerType !== "mouse"; }}
           onClick={(e) => { if (readOnly || (touch.current && e.detail)) setOpen({ card, place }); else add(card, place.zone, place.index + 1); }}
           // Holding a finger down also sends this event, and must not delete the card.
           onContextMenu={(e) => { if (readOnly) return; e.preventDefault(); if (!touch.current) remove(place); }}
           onKeyDown={(e) => { if (!readOnly && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); remove(place); } }}
-          onDragStart={(e) => { e.dataTransfer.setData("text/plain", card.name); setHover(null); dragged.current = { card, from: place }; }}
+          onDragStart={(e) => { e.dataTransfer.setData("text/plain", card.name); hovering.close(); dragged.current = { card, from: place }; }}
           onDragEnd={() => { dragged.current = null; }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
@@ -151,20 +155,19 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
             drop({ zone: place.zone, index: place.index + (e.clientX > box.left + box.width / 2 ? 1 : 0) });
           }}
         >
-          <TileFace card={card} format={doc.format} />
-          {flags.length > 0 && <span aria-hidden className="absolute inset-x-0 bottom-0 truncate rounded-b-[4%] bg-black/75 px-1 text-[0.65rem] leading-4 text-white">{flags.join(", ")}</span>}
+          <TileFace card={card} format={doc.format} flags={flags} showIcons={showIcons} />
         </button>
         <button
           className="absolute top-0.5 right-0.5 hidden size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-xs text-white focus-visible:flex group-hover:flex pointer-coarse:hidden!"
           aria-label={`Details and flags for ${card.name}`}
-          onClick={() => { setHover(null); setOpen({ card, place }); }}
+          onClick={() => { hovering.close(); setOpen({ card, place }); }}
         >⚑</button>
       </li>
     );
   };
 
   return (
-    <div onPointerDown={() => setHover(null)}>
+    <div onPointerDown={() => hovering.close()}>
       <div className="flex flex-wrap items-end gap-3 text-sm">
         <label className="label">Format
           <select className="field" value={doc.format} disabled={readOnly || server.pending} onChange={(e) => changeFormat(e.target.value)}>
@@ -221,6 +224,7 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
                   <button className="btn" disabled={!history.future.length} onClick={() => { setMessage(null); dispatch("redo"); }}>Redo</button>
                 </>
               )}
+              <button className="btn aria-pressed:border-accent aria-pressed:bg-accent/15" aria-pressed={showIcons} onClick={() => setShowIcons(!showIcons)}>Card icons</button>
               <button className="btn" disabled={main.length < game.handSize} onClick={() => setHand(drawHand(main, game.handSize))}>Draw {game.handSize}</button>
               {!readOnly && <button className="btn" aria-expanded={importing} onClick={() => setImporting(!importing)}>Import</button>}
               {lists.map((l) => <button key={l.id} className="btn" disabled={!total || server.pending} onClick={() => exportList(l)}>{l.extension ? "Download" : "Copy"} {l.name}</button>)}
@@ -259,7 +263,7 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
                   )}
                 </h2>
                 {ids.length
-                  ? <ul className="grid grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1.5">{ids.map((id, index) => tile(id, { zone: zone.id, index }))}</ul>
+                  ? <ul className="grid grid-cols-[repeat(auto-fill,minmax(max(4.25rem,(100%-9*0.375rem)/10-0.5px),1fr))] gap-1.5">{ids.map((id, index) => tile(id, { zone: zone.id, index }))}</ul>
                   : <p className="py-4 text-center text-sm text-muted">{readOnly ? "Empty" : zone.any ? "Drag cards here, or hold Shift and click one in the search." : "Click a card in the search to add it."}</p>}
               </section>
             );
@@ -288,9 +292,9 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
           <div className={tab === "search" ? "" : "hidden lg:block"}>
             {message && <p className="mb-2 text-sm text-danger lg:hidden">{message}</p>}
             <DeckSearch
-              gameId={gameId} game={game} format={format} sets={sets}
+              gameId={gameId} game={game} format={format} sets={sets} combos={combos}
               inDeck={(card) => copies(doc, cards, card.copyKey)}
-              onHover={setHover}
+              hover={hovering}
               onDrag={(card) => { dragged.current = card && { card, from: null }; }}
               onDropCard={() => { const from = dragged.current?.from; dragged.current = null; if (from) remove(from); }}
               onPick={(card, how) => {
@@ -302,7 +306,7 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
         )}
       </div>
 
-      {hover && !open && <HoverWindow hover={hover} format={doc.format} flags={doc.flags[hover.card.id] ?? []} />}
+      {hover && !open && <HoverWindow key={hover.card.id} hover={hover} control={hovering} format={doc.format} flags={doc.flags[hover.card.id] ?? []} />}
       {open && (
         <CardDetails
           card={open.card} place={open.place} doc={doc} game={game} readOnly={readOnly} onClose={() => setOpen(null)}
@@ -317,12 +321,12 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
           onFlags={(flags) => edit((d) => setFlags(d, open.card.id, flags))}
         />
       )}
-      {hand && <Hand cards={hand.map((id) => cards[id])} onDraw={() => setHand(drawHand(main, game.handSize))} onClose={() => setHand(null)} />}
+      {hand && <Hand showIcons={showIcons} cards={hand.map((id) => cards[id])} onDraw={() => setHand(drawHand(main, game.handSize))} onClose={() => setHand(null)} />}
     </div>
   );
 }
 
-function Hand({ cards, onDraw, onClose }: { cards: DeckCard[]; onDraw: () => void; onClose: () => void }) {
+function Hand({ cards, showIcons, onDraw, onClose }: { cards: DeckCard[]; showIcons: boolean; onDraw: () => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   return (
@@ -332,7 +336,7 @@ function Hand({ cards, onDraw, onClose }: { cards: DeckCard[]; onDraw: () => voi
     >
       <h2 className="text-lg font-semibold">Test hand</h2>
       <ul className="my-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
-        {cards.map((c, i) => <li key={i} className="text-center text-xs"><CardImage cardId={c.id} size="full" className="mb-1 w-full" />{c.name}</li>)}
+        {cards.map((c, i) => <li key={i} className="text-center text-xs"><span className="relative mb-1 block"><CardImage cardId={c.id} size="full" className="w-full" />{showIcons && <span aria-hidden className="absolute inset-x-0 bottom-0"><CardIcons card={c} /></span>}</span>{c.name}</li>)}
       </ul>
       <div className="flex justify-end gap-2"><button className="btn" onClick={() => dialog.current?.close()}>Close</button><button className="btn-main" onClick={onDraw}>Draw again</button></div>
     </dialog>

@@ -1,7 +1,10 @@
+import { readdirSync } from "node:fs";
 import { expect, test } from "vitest";
 import { games } from "@/games";
+import { ygo } from "@/games/ygo";
 import { buildCatalog, type YgoproCard } from "@/games/ygo/catalog";
 import { parseGoatList } from "@/games/ygo/formats";
+import { PICTURES } from "@/games/ygo/icons";
 import { ydk, ydke } from "@/games/ygo/lists";
 import type { TcgProduct } from "@/games/tcgplayer";
 
@@ -112,4 +115,23 @@ test("each format plays exactly one version of a card", () => {
   expect(rules["72989439"]).toMatchObject({ tcg: { limit: 0 }, edison: { limit: 0 } });
   expect(rules["29071332"].edison.note).toContain("differently");
   expect(rules["8"]).toEqual({});
+});
+
+test("cards show the right icons, and every icon has a picture", () => {
+  const show = (more: Partial<YgoproCard>) => {
+    const { attributes } = buildCatalog([card(1, "X", [], more)], []).cards[0];
+    return ygo.describe(attributes).icons.map((i) => `${i.text} ${i.src.split("/").at(-1)}`);
+  };
+  expect(show({ race: "Sea Serpent", level: 7, typeline: ["Sea Serpent", "Tuner", "Effect"] }))
+    .toEqual(["DARK attribute-dark.svg", "Level 7 level.svg", "Sea Serpent type-sea-serpent.svg", "Tuner ability-tuner.svg"]);
+  expect(show({ frameType: "xyz", level: 4 })).toContain("Rank 4 rank.svg");
+  expect(show({ frameType: "link", level: null, linkval: 3 })).toContain("Link 3 link.svg");
+  expect(show({ race: "Never Seen" }).join()).not.toContain("never");
+  const spell = { attribute: undefined, typeline: undefined, level: null, frameType: "spell" };
+  expect(show({ ...spell, race: "Quick-Play", humanReadableCardType: "Quick-Play Spell" })).toEqual(["Quick-Play Spell spell-quick-play.svg"]);
+  expect(show({ ...spell, frameType: "trap", race: "Normal", humanReadableCardType: "Normal Trap" })).toEqual(["Normal Trap trap-normal.svg"]);
+
+  const files = new Set(readdirSync("public/icons/ygo"));
+  const wanted = Object.entries(PICTURES).flatMap(([group, values]) => values.map((v) => `${group}-${v.toLowerCase().replace(/[^a-z]+/g, "-")}.svg`));
+  expect([...wanted, "level.svg", "rank.svg", "link.svg"].filter((f) => !files.has(f))).toEqual([]);
 });

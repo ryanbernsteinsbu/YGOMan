@@ -1,8 +1,8 @@
 "use client";
 
-import type { PointerEvent } from "react";
 import { CardImage } from "@/components/card-image";
 import type { DeckCard } from "@/core/deck-rules";
+import type { Hover, HoverControl } from "./use-hover";
 
 /** The banlist or point label a format puts on a card. */
 export function RuleLabel({ card, format, className = "" }: { card: DeckCard; format: string; className?: string }) {
@@ -15,24 +15,27 @@ export function RuleLabel({ card, format, className = "" }: { card: DeckCard; fo
   return <span className={`${base} border-2 border-[#d3372b] bg-[#1c1a1f] text-[#ffd34d]`} title={name}>{rule.limit}<span className="sr-only"> {name}</span></span>;
 }
 
-export interface Hover { card: DeckCard; at: DOMRect }
-
-/** Mouse only: touch has no hover, so it opens the details instead. */
-export const hoverProps = (card: DeckCard, onHover: (hover: Hover | null) => void) => ({
-  onPointerEnter: (e: PointerEvent<HTMLElement>) => { if (e.pointerType === "mouse") onHover({ card, at: e.currentTarget.getBoundingClientRect() }); },
-  onPointerLeave: () => onHover(null),
-});
-
-/** The small window beside a card the mouse is on. */
-export function HoverWindow({ hover, format, flags }: { hover: Hover; format: string; flags: string[] }) {
+/**
+ * The small window by the card the mouse is on. The mouse can move into it to scroll. Beside a list it opens to
+ * the left, and in the deck it opens above or below, so moving along either never runs into it.
+ */
+export function HoverWindow({ hover, control, format, flags }: { hover: Hover; control: HoverControl; format: string; flags: string[] }) {
   const { card, at } = hover;
-  const width = 320;
-  const left = at.right + width + 16 < window.innerWidth ? at.right + 8 : Math.max(8, at.left - width - 8);
+  const [width, gap, edge] = [340, 4, 8];
+  const { innerWidth, innerHeight } = window;
+  const beside = hover.beside && at.left - width - gap >= edge;
+  const down = at.top + at.bottom < innerHeight; // towards the side with more room
+  const start = beside ? (down ? at.top : innerHeight - at.bottom) : down ? at.bottom + gap : innerHeight - at.top + gap;
+  const left = beside ? at.left - width - gap : Math.max(edge, Math.min((at.left + at.right - width) / 2, innerWidth - width - edge));
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed z-40 max-h-[70dvh] overflow-hidden rounded-xl border border-line bg-panel p-3 text-sm shadow-xl"
-      style={{ left, width, top: Math.max(8, Math.min(at.top, window.innerHeight * 0.45)) }}
+      tabIndex={-1}
+      className="fixed z-40 overflow-y-auto overscroll-contain rounded-xl border border-line bg-panel p-3 text-sm shadow-xl"
+      style={{ left, width, [down ? "top" : "bottom"]: start, maxHeight: innerHeight - start - edge }}
+      onPointerEnter={control.keep}
+      onPointerLeave={control.leave}
+      onPointerDown={(e) => e.stopPropagation()} // pressing elsewhere closes the window
     >
       <CardFacts card={card} format={format} />
       {flags.length > 0 && <p className="mt-2 border-t border-line pt-2 text-muted">{flags.join(" · ")}</p>}
@@ -45,9 +48,14 @@ export function CardFacts({ card, format }: { card: DeckCard; format: string }) 
   return (
     <>
       <p className="flex items-start justify-between gap-2 font-semibold"><span>{card.name}</span><RuleLabel card={card} format={format} /></p>
-      <p className="text-muted">{card.typeLine}</p>
+      {card.icons.length > 0 && (
+        <ul className="my-1.5 flex flex-wrap gap-x-3 gap-y-1 font-medium">
+          {card.icons.map((i) => <li key={i.src} className="flex items-center gap-1"><img src={i.src} alt="" className="size-5" />{i.text}</li>)}
+        </ul>
+      )}
+      {!card.icons.some((i) => i.text === card.typeLine) && <p className="text-muted">{card.typeLine}</p>}
       <dl className="my-1.5 flex flex-wrap gap-x-3">
-        {card.stats.map((s) => <div key={s.label} className="flex gap-1"><dt className="text-muted">{s.label}</dt><dd className="font-medium">{s.value}</dd></div>)}
+        {card.stats.filter((s) => !card.icons.some((i) => i.name === s.label)).map((s) => <div key={s.label} className="flex gap-1"><dt className="text-muted">{s.label}</dt><dd className="font-medium">{s.value}</dd></div>)}
         <div className="flex gap-1"><dt className="text-muted">Price</dt><dd className="font-medium">{card.price === null ? "unknown" : `from $${card.price.toFixed(2)}`}</dd></div>
       </dl>
       <p className="whitespace-pre-line leading-snug">{card.text}</p>
@@ -56,11 +64,27 @@ export function CardFacts({ card, format }: { card: DeckCard; format: string }) 
   );
 }
 
-export function TileFace({ card, format }: { card: DeckCard; format: string }) {
+export function TileFace({ card, format, flags, showIcons }: { card: DeckCard; format: string; flags: string[]; showIcons: boolean }) {
   return (
     <>
       <CardImage cardId={card.id} />
       <RuleLabel card={card} format={format} className="absolute top-0.5 left-0.5" />
+      <span aria-hidden className="absolute inset-x-0 bottom-0">
+        {showIcons && <CardIcons card={card} />}
+        {flags.length > 0 && <span className="block truncate rounded-b-[4%] bg-black/75 px-1 text-[0.65rem] leading-4 text-white">{flags.join(", ")}</span>}
+      </span>
     </>
   );
 }
+
+/** The card's facts as pictures along its bottom edge. They grow with the card. */
+export const CardIcons = ({ card }: { card: DeckCard }) => (
+  <span className="@container flex gap-[2%] p-[2%]">
+    {card.icons.map((i) => (
+      <span key={i.src} className="relative max-w-[24%] min-w-0 flex-1">
+        <img src={i.src} alt="" className="block w-full drop-shadow" />
+        {i.count !== undefined && <span className="absolute inset-0 grid place-items-center text-[17cqw] leading-none font-extrabold text-white [paint-order:stroke] [-webkit-text-stroke:0.22em_#000]">{i.count}</span>}
+      </span>
+    ))}
+  </span>
+);

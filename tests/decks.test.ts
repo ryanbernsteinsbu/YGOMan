@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { searchCards } from "@/core/cards";
 import { saveCatalog } from "@/core/catalog";
-import { searchDeckCards } from "@/core/deck-search";
+import { listTagCombos, searchDeckCards } from "@/core/deck-search";
 import { cardsForFormat, createDeck, deleteDeck, getDeck, listDecks, readDeckList, saveDeck, writeDeckList } from "@/core/decks";
 import { acceptFriend, getFriendCode, listFriends, requestFriend } from "@/core/friends";
 import { readList } from "@/core/lists";
@@ -118,4 +118,10 @@ test("decks are private until shared, then friends can look but not touch", asyn
   await expect(saveDeck(db, ann, deckId, second, { ...save, doc: { ...doc, format: "x" } })).rejects.toThrow("fit");
   await deleteDeck(db, ann, deckId);
   expect(await getDeck(db, ann, deckId)).toBeNull();
+});
+
+test("tag combinations come from real cards", async () => {
+  const { tags } = await listTagCombos(db, "ygo");
+  expect(tags).toEqual(expect.arrayContaining([["Link", "Effect"], ["Synchro", "Effect"]]));
+  expect(tags.some((c) => c.includes("Link") && c.includes("Synchro"))).toBe(false);
 });

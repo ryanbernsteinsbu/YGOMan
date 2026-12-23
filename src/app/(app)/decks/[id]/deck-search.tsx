@@ -2,10 +2,11 @@
 
 import { useEffect, useId, useState } from "react";
 import { CardImage } from "@/components/card-image";
-import type { DeckCard } from "@/core/deck-rules";
+import { type DeckCard, toggleTag } from "@/core/deck-rules";
 import type { DeckQuery } from "@/core/deck-search";
 import type { DeckFilter, DeckSettings } from "@/games/types";
-import { hoverProps, type Hover, RuleLabel } from "./card-tile";
+import { RuleLabel } from "./card-tile";
+import { type HoverControl, hoverProps } from "./use-hover";
 
 type Range = { min?: number; max?: number };
 type Fields = Record<string, string[] | Range>;
@@ -13,22 +14,27 @@ const LIMITS = [[0, "Forbidden"], [1, "Limited"], [2, "Semi-limited"], [3, "Unli
 const MANY = 14; // more options than this become a dropdown
 
 const picked = (fields: Fields, id: string) => { const v = fields[id]; return Array.isArray(v) ? v : []; };
-const meets = (rule: Record<string, string[]>, fields: Fields, every: boolean) => {
-  const hit = ([id, values]: [string, string[]]) => picked(fields, id).some((v) => values.includes(v));
-  return every ? Object.entries(rule).every(hit) : Object.entries(rule).some(hit);
-};
-/** A filter only shows, and only counts, when what it filters can be there. */
-const applies = (f: DeckFilter, fields: Fields) => (!f.when || meets(f.when, fields, true)) && !(f.unless && meets(f.unless, fields, false));
+/** A filter only shows, and only counts, when it can match every card the other filters leave. */
+function applies(f: DeckFilter, fields: Fields, all: DeckFilter[]) {
+  const meets = ([id, values]: [string, string[]]) => {
+    const on = picked(fields, id);
+    // A card has all the chosen tags, but only one of the chosen options: with Monster and Spell both on, ATK would lose the spells.
+    return all.find((x) => x.id === id)?.kind === "tags" ? on.some((v) => values.includes(v)) : on.length > 0 && on.every((v) => values.includes(v));
+  };
+  return Object.entries(f.when ?? {}).every(meets) && !Object.entries(f.unless ?? {}).some(meets);
+}
 
-export function DeckSearch({ gameId, game, format, sets, inDeck, onPick, onHover, onDrag, onDropCard }: {
+export function DeckSearch({ gameId, game, format, sets, combos, inDeck, onPick, hover, onDrag, onDropCard }: {
   gameId: string;
   game: DeckSettings;
   format: DeckSettings["formats"][number];
   sets: string[];
+  /** By filter id: the sets of tags that real cards have. */
+  combos: Record<string, string[][]>;
   /** Copies already in the deck. */
   inDeck: (card: DeckCard) => number;
   onPick: (card: DeckCard, how: "add" | "side" | "details") => void;
-  onHover: (hover: Hover | null) => void;
+  hover: HoverControl;
   onDrag: (card: DeckCard | null) => void;
   /** A deck card was dropped here, which removes it. */
   onDropCard: () => void;
@@ -46,7 +52,7 @@ export function DeckSearch({ gameId, game, format, sets, inDeck, onPick, onHover
   const [page, setPage] = useState({ key: "", n: 1 });
 
   const usesPoints = format.pointCap !== undefined;
-  const filters = game.filters.filter((f) => applies(f, fields));
+  const filters = game.filters.filter((f) => applies(f, fields, game.filters));
   const query: DeckQuery = {
     game: gameId, format: format.id, sort,
     ...(name.trim() && { name }), ...(text.trim() && { text }), ...(set.trim() && { set }),
@@ -74,6 +80,7 @@ export function DeckSearch({ gameId, game, format, sets, inDeck, onPick, onHover
 
   const toggle = (id: string, value: string) => setFields((old) => {
     const now = picked(old, id);
+    if (combos[id]) return { ...old, [id]: toggleTag(now, value, combos[id]) };
     return { ...old, [id]: now.includes(value) ? now.filter((v) => v !== value) : [...now, value] };
   });
   const active = Boolean(name || text || set || limits.length || points.min !== undefined || points.max !== undefined || Object.values(fields).some((v) => (Array.isArray(v) ? v.length : v.min !== undefined || v.max !== undefined)));
@@ -129,7 +136,7 @@ export function DeckSearch({ gameId, game, format, sets, inDeck, onPick, onHover
       <ul className={`min-h-40 flex-1 overflow-y-auto ${result && result.key !== key ? "opacity-60" : ""}`}>
         {result?.cards.map((card) => (
           <li key={card.id} className="flex items-center">
-            <ResultButton card={card} format={format.id} count={inDeck(card)} onPick={onPick} onHover={onHover} onDrag={onDrag} />
+            <ResultButton card={card} format={format.id} count={inDeck(card)} onPick={onPick} hover={hover} onDrag={onDrag} />
             <button className="btn mr-1 hidden min-w-10 pointer-coarse:inline-flex" aria-label={`Add ${card.name}`} onClick={() => onPick(card, "add")}>+</button>
           </li>
         ))}
@@ -139,18 +146,18 @@ export function DeckSearch({ gameId, game, format, sets, inDeck, onPick, onHover
   );
 }
 
-function ResultButton({ card, format, count, onPick, onHover, onDrag }: {
+function ResultButton({ card, format, count, onPick, hover, onDrag }: {
   card: DeckCard; format: string; count: number;
-} & Pick<Parameters<typeof DeckSearch>[0], "onPick" | "onHover" | "onDrag">) {
+} & Pick<Parameters<typeof DeckSearch>[0], "onPick" | "hover" | "onDrag">) {
   const [touch, setTouch] = useState(false);
   return (
     <button
       draggable
       className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md p-1 text-left hover:bg-bg"
-      {...hoverProps(card, onHover)}
+      {...hoverProps(card, hover, true)}
       onPointerDown={(e) => setTouch(e.pointerType !== "mouse")}
       onClick={(e) => onPick(card, touch && e.detail ? "details" : e.shiftKey ? "side" : "add")}
-      onDragStart={(e) => { e.dataTransfer.setData("text/plain", card.name); onHover(null); onDrag(card); }}
+      onDragStart={(e) => { e.dataTransfer.setData("text/plain", card.name); hover.close(); onDrag(card); }}
       onDragEnd={() => onDrag(null)}
     >
       <CardImage cardId={card.id} className="w-9" />
