@@ -1,0 +1,22 @@
+import { Nav } from "@/components/nav";
+import { SignOut } from "@/components/sign-out";
+import { requireUser } from "@/core/auth";
+import { listFriends } from "@/core/friends";
+import { countLoanRequests } from "@/core/loans";
+import { db } from "@/db";
+
+export default async function AppLayout({ children }: LayoutProps<"/">) {
+  const me = await requireUser();
+  const [{ incoming }, requests] = await Promise.all([listFriends(db, me.id), countLoanRequests(db, me.id)]);
+  return (
+    <>
+      <header className="border-b border-line">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
+          <Nav badges={{ "/friends": incoming.length, "/loans": requests }} />
+          <div className="flex items-center gap-3 text-sm"><span className="text-muted">{me.name}</span><SignOut /></div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
+    </>
+  );
+}
