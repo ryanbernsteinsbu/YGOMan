@@ -34,6 +34,7 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 | `copy` | printing, finish, condition, owner, holder, location, hidden |
 | `loan` | copy, borrower, status, due date, where it goes back to |
 | `deck` | user, game, name, notes, shared, version, and one JSON document with the format, point cap, cards in order and flags |
+| `shared_deck` | token, user, game, name, and a frozen copy of the deck document |
 
 Notes:
 - `variant` is the rarity. `finish` is the edition in Yu-Gi-Oh and foil or normal in Magic. TCGplayer uses the same split for every game.
@@ -52,6 +53,7 @@ Notes:
 - Friends can see your cards. Only you can edit them or approve loans.
 - Cards and whole locations can be hidden.
 - Decks are private unless shared. Friends can then look, but not edit.
+- A share link works for anyone, even without an account. It shows a frozen copy of the cards and flags, never the notes or the owner's name. Visitors without an account can only load pictures of cards in shared decks.
 - Removing a friend hides both collections, but open loans stay visible to both people until closed.
 - Every read of another user's data goes through one server-side visibility check, with tests for strangers, pending requests, friends, former friends and hidden cards.
 - Sign-in is with Google only. Keeping the Google project in Testing mode limits it to listed addresses. Anyone who does get in still sees nothing without an accepted friend request.
@@ -73,6 +75,8 @@ Notes:
 - A deck can still break rules after an import, a format change or a new banlist. Every card stays, is marked in red, and can be moved or removed.
 - Changing format swaps each card for the version that format plays.
 - Every change saves the whole deck after half a second. The version number stops two open tabs from overwriting each other.
+- Share makes a full copy with its own link. Editing or deleting the original doesn't change it, and anyone signed in can save it as their own deck. There is no way to withdraw a link yet.
+- In the search, picking a monster kind drops the ones no real card has with it. The combinations are read from the catalogue.
 - Undo keeps whole decks in memory until the page closes. It covers cards, order, flags, format and imports, not the name or notes.
 - Leaving an illegal or unsaved deck asks first. Browsers don't let a page stop their own Back button.
 - `src/core/deck-rules.ts` holds the rules. It runs in the browser and knows no game.
@@ -92,7 +96,7 @@ A separate view will compare a deck with what you and your friends own, sorting 
 
 Adding a game means adding one folder and one line in the registry. Core code, core tables and existing games do not change.
 
-See `GameModule` in `src/games/types.ts`. Everything the deckbuilder shows comes from the module's `deck` settings, which are plain data: formats, zones and their sizes, card groups and colours, search filters and when they appear, flags, and hand size. What a format allows is stored on each card at import, so a new format is new data and not new code.
+See `GameModule` in `src/games/types.ts`. Everything the deckbuilder shows comes from the module's `deck` settings, which are plain data: formats, zones and their sizes, card groups and colours, search filters and when they appear, flags, and hand size. `describe` also names the icons for a card; the pictures live in `public/icons/<game>/`. What a format allows is stored on each card at import, so a new format is new data and not new code.
 
 ### Check against Magic
 

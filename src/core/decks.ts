@@ -1,7 +1,9 @@
-import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
 import type { Db } from "@/db";
-import { card, deck, user } from "@/db/schema";
+import { card, deck, sharedDeck, user } from "@/db/schema";
 import { getGame } from "@/games";
 import type { CardList, GameModule } from "@/games/types";
 import { allIds, type Cards, type DeckCard, type DeckDoc, emptyDeck } from "./deck-rules";
@@ -48,6 +50,17 @@ export async function cardsForFormat(db: Db, gameId: string, ids: number[], form
 }
 
 // --- Saved decks ---
+
+/** What a browser may send as a deck. */
+export const DeckInput = z.object({
+  name: z.string().trim().max(100).transform((name) => name || "Untitled deck"),
+  doc: z.object({
+    format: z.string(),
+    pointCap: z.number().int().min(0).max(100_000),
+    zones: z.record(z.string(), z.array(z.number().int().positive()).max(400)),
+    flags: z.record(z.string().regex(/^\d+$/), z.array(z.string().max(40)).max(30)),
+  }),
+});
 
 const readableBy = (db: Db, viewerId: string) =>
   or(eq(deck.userId, viewerId), and(eq(deck.shared, true), inArray(deck.userId, friendIds(db, viewerId))));
@@ -99,6 +112,33 @@ export async function deleteDeck(db: Db, userId: string, id: number) {
   const rows = await db.delete(deck).where(and(eq(deck.id, id), eq(deck.userId, userId))).returning({ id: deck.id });
   if (!rows.length) throw new UserError("That deck doesn't exist any more.");
 }
+
+// --- Share links ---
+
+/** Freezes a copy of a deck and returns the token for its link. Sharing the same deck again reuses the link. */
+export async function shareDeck(db: Db, userId: string, gameId: string, { name, doc }: z.infer<typeof DeckInput>) {
+  const game = getGame(gameId);
+  await checkDoc(db, game, doc);
+  const [same] = await db.select({ token: sharedDeck.token }).from(sharedDeck)
+    .where(and(eq(sharedDeck.userId, userId), eq(sharedDeck.game, game.id), eq(sharedDeck.name, name), eq(sharedDeck.doc, doc)));
+  if (same) return same.token;
+  const token = randomBytes(12).toString("base64url");
+  await db.insert(sharedDeck).values({ token, userId, game: game.id, name, doc });
+  return token;
+}
+
+export const getSharedDeck = async (db: Db, token: string) =>
+  (await db.select({ game: sharedDeck.game, name: sharedDeck.name, doc: sharedDeck.doc }).from(sharedDeck).where(eq(sharedDeck.token, token)))[0] ?? null;
+
+export async function copySharedDeck(db: Db, userId: string, token: string) {
+  const shared = await getSharedDeck(db, token);
+  if (!shared) throw new UserError("That shared deck doesn't exist any more.");
+  return createDeck(db, userId, shared.game, shared.name, shared.doc);
+}
+
+/** Visitors without an account may only load pictures of cards that are in some shared deck. */
+export const isCardShared = async (db: Db, cardId: number) =>
+  await db.$count(sharedDeck, sql`jsonb_path_exists(${sharedDeck.doc}, '$.zones.*[*] ? (@ == $id)', jsonb_build_object('id', ${cardId}::int))`) > 0;
 
 // --- Deck lists ---
 

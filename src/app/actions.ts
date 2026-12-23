@@ -94,6 +94,9 @@ export const importDeck = async (text: string) =>
     return { id: await decks.createDeck(db, me, game, "Imported deck", { format, pointCap: 0, zones, flags: {} }), unknown };
   });
 export const deleteDeck = async (id: number) => run(Id, id, (me, v) => decks.deleteDeck(db, me, v));
+export const shareDeck = async (game: string, deck: z.input<typeof decks.DeckInput>) =>
+  run(z.object({ game: z.string(), deck: decks.DeckInput }), { game, deck }, (me, v) => decks.shareDeck(db, me, v.game, v.deck));
+export const copySharedDeck = async (token: string) => run(z.string().max(50), token, (me, v) => decks.copySharedDeck(db, me, v));
 export const readDeckList = async (text: string, format: string) =>
   run(z.object({ text: ListText, format: z.string() }), { text, format }, (_, v) => decks.readDeckList(db, v.text, v.format));
 export const cardsForFormat = async (game: string, ids: number[], format: string) =>

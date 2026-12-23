@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { cardsForFormat, readDeckList, writeDeckList } from "@/app/actions";
+import { cardsForFormat, readDeckList, shareDeck, writeDeckList } from "@/app/actions";
 import { CardImage } from "@/components/card-image";
 import { ListInput, type ListFormatInfo, saveListText } from "@/components/list-text";
 import { useAction } from "@/components/use-action";
@@ -22,10 +22,10 @@ import { useLeaveWarning } from "./use-leave-warning";
 type Step = { do: (doc: DeckDoc) => DeckDoc } | "undo" | "redo";
 const reducer = (h: History<DeckDoc>, step: Step) => (step === "undo" ? undo(h) : step === "redo" ? redo(h) : change(h, step.do(h.now)));
 
-export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, sets, combos }: {
+export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, sets, combos }: {
   deck: DeckSave & { id: number; version: number };
-  /** The friend whose deck this is, or null if it's yours. */
-  owner: string | null;
+  /** What to say about a deck you can only look at, or null if it's yours to edit. */
+  viewing: string | null;
   gameId: string;
   game: DeckSettings;
   lists: ListFormatInfo[];
@@ -33,7 +33,7 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
   sets: string[];
   combos: Record<string, string[][]>;
 }) {
-  const readOnly = owner !== null;
+  const readOnly = viewing !== null;
   const [history, dispatch] = useReducer(reducer, deck.doc, start<DeckDoc>);
   const doc = history.now;
   const [cards, setCards] = useState(initialCards);
@@ -106,6 +106,19 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
     await saveListText(text, name.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "deck", list.extension);
     setMessage(list.extension ? `Downloaded ${list.name}.` : `Copied ${list.name}.`);
   });
+
+  function share() {
+    // Opened right away, because browsers block tabs that open later than the click.
+    const tab = window.open("", "_blank");
+    server.run(async () => {
+      const result = await shareDeck(gameId, { name, doc });
+      if (!result.ok) tab?.close();
+      return result;
+    }, (token) => {
+      const url = `${window.location.origin}/share/${token}`;
+      if (tab) { tab.opener = null; tab.location.replace(url); } else window.prompt("Copy this link:", url);
+    });
+  }
 
   useEffect(() => {
     if (readOnly) return;
@@ -189,7 +202,7 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
         <label className="label min-w-48 flex-1">Deck name
           <input className="field w-full" maxLength={100} disabled={readOnly} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        {readOnly ? <p className="pb-2 text-muted">{owner}&apos;s deck. You can look, but not change it.</p> : (
+        {readOnly ? <p className="pb-2 text-muted">{viewing}</p> : (
           <div className="flex min-h-10 items-center gap-3">
             <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-accent" checked={shared} onChange={(e) => setShared(e.target.checked)} />Friends can view</label>
             <span role="status" className="text-muted">
@@ -228,6 +241,7 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
               <button className="btn" disabled={main.length < game.handSize} onClick={() => setHand(drawHand(main, game.handSize))}>Draw {game.handSize}</button>
               {!readOnly && <button className="btn" aria-expanded={importing} onClick={() => setImporting(!importing)}>Import</button>}
               {lists.map((l) => <button key={l.id} className="btn" disabled={!total || server.pending} onClick={() => exportList(l)}>{l.extension ? "Download" : "Copy"} {l.name}</button>)}
+              {!readOnly && <button className="btn" disabled={!total || server.pending} onClick={share}>Share</button>}
             </div>
           </div>
           {shownGroup && (
@@ -283,9 +297,9 @@ export function DeckBuilder({ deck, owner, gameId, game, lists, initialCards, se
               </div>
             </section>
           )}
-          <label className="label mt-4">Notes
+          {!(readOnly && !notes) && <label className="label mt-4">Notes
             <textarea className="field w-full" rows={6} maxLength={20_000} disabled={readOnly} placeholder={readOnly ? "" : "Combos, side deck plans, things to test…"} value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </label>
+          </label>}
         </div>
 
         {!readOnly && (

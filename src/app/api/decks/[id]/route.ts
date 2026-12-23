@@ -1,20 +1,13 @@
 import { z } from "zod";
 import { currentUser } from "@/core/auth";
-import { saveDeck } from "@/core/decks";
+import { DeckInput, saveDeck } from "@/core/decks";
 import { UserError } from "@/core/errors";
 import { db } from "@/db";
 
-const Save = z.object({
+const Save = DeckInput.extend({
   version: z.number().int(),
-  name: z.string().trim().max(100).transform((name) => name || "Untitled deck"),
   notes: z.string().max(20_000),
   shared: z.boolean(),
-  doc: z.object({
-    format: z.string(),
-    pointCap: z.number().int().min(0).max(100_000),
-    zones: z.record(z.string(), z.array(z.number().int().positive()).max(400)),
-    flags: z.record(z.string().regex(/^\d+$/), z.array(z.string().max(40)).max(30)),
-  }),
 });
 
 /** Autosave. A plain route, not a server action, so the browser can finish it while the page closes. */

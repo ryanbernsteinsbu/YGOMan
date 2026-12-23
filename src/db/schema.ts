@@ -201,3 +201,13 @@ export const deck = pgTable("deck", {
   createdAt: now(),
   updatedAt: now(),
 }, (t) => [index().on(t.userId)]);
+
+/** A frozen copy of a deck. Anyone with the link can see it, so it holds only what its owner chose to share. */
+export const sharedDeck = pgTable("shared_deck", {
+  token: text().primaryKey(),
+  userId: userId(),
+  game: text().notNull(),
+  name: text().notNull(),
+  doc: jsonb().$type<DeckDoc>().notNull(),
+  createdAt: now(),
+}, (t) => [index().on(t.userId)]);

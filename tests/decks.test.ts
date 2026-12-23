@@ -4,7 +4,9 @@ import { beforeAll, expect, test } from "vitest";
 import { searchCards } from "@/core/cards";
 import { saveCatalog } from "@/core/catalog";
 import { listTagCombos, searchDeckCards } from "@/core/deck-search";
-import { cardsForFormat, createDeck, deleteDeck, getDeck, listDecks, readDeckList, saveDeck, writeDeckList } from "@/core/decks";
+import {
+  cardsForFormat, copySharedDeck, createDeck, deleteDeck, getDeck, getSharedDeck, isCardShared, listDecks, readDeckList, saveDeck, shareDeck, writeDeckList,
+} from "@/core/decks";
 import { acceptFriend, getFriendCode, listFriends, requestFriend } from "@/core/friends";
 import { readList } from "@/core/lists";
 import { db } from "@/db";
@@ -124,4 +126,33 @@ test("tag combinations come from real cards", async () => {
   const { tags } = await listTagCombos(db, "ygo");
   expect(tags).toEqual(expect.arrayContaining([["Link", "Effect"], ["Synchro", "Effect"]]));
   expect(tags.some((c) => c.includes("Link") && c.includes("Synchro"))).toBe(false);
+});
+
+test("a share link holds its own copy of the deck", async () => {
+  const [ann, bob] = await Promise.all(["Ann", "Bob"].map(async (name) => {
+    const userId = randomUUID();
+    await db.insert(user).values({ id: userId, name, email: `${userId}@example.com` });
+    return userId;
+  }));
+  const deckId = await createDeck(db, ann, "ygo", "Shared");
+  const { doc, version } = (await getDeck(db, ann, deckId))!;
+  const mine = { ...doc, zones: { ...doc.zones, main: [id["101"]] }, flags: { [id["101"]]: ["Brick"] } };
+  const token = await shareDeck(db, ann, "ygo", { name: "Shared", doc: mine });
+  expect(await shareDeck(db, ann, "ygo", { name: "Shared", doc: mine })).toBe(token);
+  expect(await shareDeck(db, ann, "ygo", { name: "Shared", doc })).not.toBe(token);
+  expect(await shareDeck(db, bob, "ygo", { name: "Shared", doc: mine })).not.toBe(token);
+
+  // Changing and deleting the original, or editing someone's copy, leaves the shared one alone.
+  await saveDeck(db, ann, deckId, version, { name: "Changed", notes: "secret", shared: false, doc });
+  await deleteDeck(db, ann, deckId);
+  const copyId = await copySharedDeck(db, bob, token);
+  await saveDeck(db, bob, copyId, 1, { name: "Bob's", notes: "", shared: false, doc });
+  expect(await getSharedDeck(db, token)).toEqual({ game: "ygo", name: "Shared", doc: mine });
+  expect(await getDeck(db, ann, copyId)).toBeNull(); // the copy is private to whoever saved it
+
+  expect(await getSharedDeck(db, "guess")).toBeNull();
+  await expect(copySharedDeck(db, bob, "guess")).rejects.toThrow("doesn't exist");
+  await expect(shareDeck(db, ann, "ygo", { name: "x", doc: { ...doc, zones: { main: [2 ** 30] } } })).rejects.toThrow("don't exist");
+  expect(await isCardShared(db, id["101"])).toBe(true);
+  expect(await isCardShared(db, id["105"])).toBe(false);
 });

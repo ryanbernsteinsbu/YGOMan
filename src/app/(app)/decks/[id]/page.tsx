@@ -29,7 +29,7 @@ export default async function Deck({ params }: PageProps<"/decks/[id]">) {
     <DeckBuilder
       key={deck.id}
       deck={{ id: deck.id, version: deck.version, name: deck.name, notes: deck.notes, shared: deck.shared, doc: deck.doc }}
-      owner={mine ? null : deck.userName}
+      viewing={mine ? null : `${deck.userName}'s deck. You can look, but not change it.`}
       gameId={game.id}
       game={game.deck}
       lists={game.listFormats.map(({ id, name, extension }) => ({ game: game.id, id, name, extension }))}

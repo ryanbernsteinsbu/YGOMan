@@ -39,11 +39,11 @@ After pulling changes, run `npm run migrate` and `npm run import -- ygo` again.
 
 ## Adding a game
 
-1. Add a folder in `src/games/` that exports a `GameModule` (see `src/games/types.ts`).
+1. Add a folder in `src/games/` that exports a `GameModule` (see `src/games/types.ts`). Its icons go in `public/icons/<game>/`.
 2. List it in `src/games/index.ts`.
 
 Nothing else should need to change; a lint rule stops other code from importing a specific game. `src/games/tcgplayer.ts` already loads printings and prices for any game TCGplayer sells.
 
 ## Data sources
 
-Card details, images, current banlists and Genesys points: [YGOPRODeck](https://ygoprodeck.com/api-guide/). The GOAT list and old card texts: [ProjectIgnis](https://github.com/ProjectIgnis). The Edison list: [Yugipedia](https://yugipedia.com/wiki/March_2010_Lists_(TCG)) and [edisonformat.com](https://www.edisonformat.com/functional-errata.html). Printings, codes and prices: TCGplayer, through [TCGCSV](https://tcgcsv.com/). Images are saved to `.data/images` the first time they are viewed.
+Card details, images, current banlists and Genesys points: [YGOPRODeck](https://ygoprodeck.com/api-guide/). The GOAT list and old card texts: [ProjectIgnis](https://github.com/ProjectIgnis). The Edison list: [Yugipedia](https://yugipedia.com/wiki/March_2010_Lists_(TCG)) and [edisonformat.com](https://www.edisonformat.com/functional-errata.html). Printings, codes and prices: TCGplayer, through [TCGCSV](https://tcgcsv.com/). Images are saved to `.data/images` the first time they are viewed. Icon credits are in [public/icons/ygo/CREDITS.md](public/icons/ygo/CREDITS.md).
