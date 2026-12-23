@@ -1,0 +1,43 @@
+# Checks every push and pull request. A push to main that passes goes online.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  # Vercel's build also migrates the online database, so it must not start before the checks pass.
+  deploy:
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: production # one at a time, so two migrations never overlap
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+      - run: npx --yes vercel@69.8.0 deploy --prod --yes
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          # These two only name the project; they give no access.
+          VERCEL_ORG_ID: team_3zj9LeGhQpdfZXfbKsjCSnld
+          VERCEL_PROJECT_ID: prj_JEgUFnnZrLUhUWpncUi8ZTKtLYD3

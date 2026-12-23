@@ -76,13 +76,17 @@ When you want new cards, prices, banlists and tournament decks, run `npm run upd
 
 ## Later: putting changes online
 
-```sh
-npm run dev           # try it locally
-npm test
-npx vercel --prod     # then put it online
-```
+Push to `main` on GitHub. [The pipeline](../.github/workflows/ci.yml) runs the checks and tests, and only if they pass it updates the online tables and the site. Pull requests are checked but don't go online. Set it up once:
 
-You can also connect a private GitHub repository under **Settings → Git**. Then every push to `main` goes online by itself.
+1. Create a **private** repository on GitHub, without a README.
+2. In Vercel, open [Account Settings → Tokens](https://vercel.com/account/settings/tokens) and create a token for the team your project is in. It stops working on the date you choose; then make a new one and replace it in step 3.
+3. In the GitHub repository, open **Settings → Secrets and variables → Actions → New repository secret**. Name it `VERCEL_TOKEN` and paste the token.
+4. If this isn't the original project, put the two ids from your `.vercel/project.json` in the pipeline file.
+5. Push. The **Actions** tab shows how it goes.
+
+Don't also connect the repository in Vercel under **Settings → Git**. Vercel would then put every push online by itself, without waiting for the tests.
+
+`npx vercel --prod` still puts your local copy online without GitHub. New cards and banlists don't need a push; run `npm run update`.
 
 If an update breaks something, choose an older version under **Deployments** in Vercel and pick **Instant Rollback**. This brings back the old app but not old data.
 
