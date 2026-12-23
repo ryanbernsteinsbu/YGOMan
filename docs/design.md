@@ -66,6 +66,9 @@ Notes:
 - Approval reserves the copies. Handover changes the holder. Return changes it back.
 - The borrower chooses where the card is kept. The owner sees who has it.
 
+- Your cards, borrowed cards and history are separate lists with their own pages.
+- The server and database work in UTC. A due date is a plain calendar day, and the browser decides in local time whether it has passed.
+
 ## Deck availability
 
 For each card, copies are sorted into:
