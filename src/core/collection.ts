@@ -1,7 +1,7 @@
-import { aliasedTable, and, asc, count, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { aliasedTable, and, type AnyColumn, asc, count, desc, eq, gte, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db";
 import { card, copy, loan, location, locationPath, printing, user } from "@/db/schema";
-import { codeMatches, nameMatches } from "./cards";
+import { codeMatches, hasWords, nameMatches, typeMatches } from "./cards";
 import { type Condition, finishesOf } from "./conditions";
 import { UserError } from "./errors";
 import { friendIds } from "./friends";
@@ -25,61 +25,120 @@ export const visibleTo = (db: Db, viewerId: string): SQL | undefined => or(
 
 const owner = aliasedTable(user, "owner");
 const holder = aliasedTable(user, "holder");
-export const PAGE_SIZE = 50;
+export const PAGE_SIZE = 100;
+
+/** Location names show to their owner and that person's friends, unless hidden. */
+const placeVisibleTo = (db: Db, viewerId: string) => or(
+  eq(locationPath.userId, viewerId),
+  and(eq(locationPath.hidden, false), inArray(locationPath.userId, friendIds(db, viewerId))),
+);
+
+export const SORTS = ["name", "type", "set", "rarity", "condition", "quantity", "location", "owner"] as const;
 
 export interface CollectionFilter {
-  query?: string;
-  ownerId?: string;
-  locationId?: number;
+  /** Name or set code. */
+  name?: string;
+  type?: string;
+  /** Set name or code. */
+  set?: string;
+  rarity?: string;
+  atLeast?: number;
+  copyIds?: number[];
+  /** Includes everything inside that location. */
+  location?: number | "none";
+  owner?: string;
+  sort?: (typeof SORTS)[number];
+  descending?: boolean;
   page?: number;
 }
 
+const collectionWhere = (db: Db, viewerId: string, f: CollectionFilter) => and(
+  visibleTo(db, viewerId),
+  f.name ? or(nameMatches(f.name), codeMatches(f.name)) : undefined,
+  f.type ? typeMatches(f.type) : undefined,
+  f.set ? or(hasWords(printing.setName, f.set), codeMatches(f.set), eq(printing.code, f.set.trim().toUpperCase())) : undefined,
+  f.rarity ? hasWords(printing.variant, f.rarity) : undefined,
+  f.owner ? eq(copy.ownerId, f.owner) : undefined,
+  f.copyIds ? inArray(copy.id, f.copyIds) : undefined,
+  f.location === "none" ? isNull(copy.locationId) : undefined,
+  typeof f.location === "number"
+    ? and(placeVisibleTo(db, viewerId), sql`${f.location} = any(${locationPath.ancestors})`) : undefined,
+);
+
+const columns = {
+  cardId: card.id,
+  name: card.name,
+  typeLine: card.typeLine,
+  printingId: printing.id,
+  code: printing.code,
+  setName: printing.setName,
+  variant: printing.variant,
+  label: printing.label,
+  finish: copy.finish,
+  condition: copy.condition,
+  hidden: copy.hidden,
+  ownerId: copy.ownerId,
+  ownerName: owner.name,
+  holderId: copy.holderId,
+  holderName: holder.name,
+  locationId: copy.locationId,
+};
+
 /** Identical cards in the same place come back as one row with a count. */
-export async function listCollection(db: Db, viewerId: string, filter: CollectionFilter) {
-  const page = filter.page ?? 1;
-  // A location's name is only shown if it's yours or not hidden.
-  const place = sql<string | null>`case when ${locationPath.userId} = ${viewerId} or not ${locationPath.hidden} then ${locationPath.path} end`;
-  const columns = {
-    cardId: card.id,
-    name: card.name,
-    printingId: printing.id,
-    code: printing.code,
-    variant: printing.variant,
-    label: printing.label,
-    finish: copy.finish,
-    condition: copy.condition,
-    hidden: copy.hidden,
-    ownerId: copy.ownerId,
-    ownerName: owner.name,
-    holderId: copy.holderId,
-    holderName: holder.name,
-    locationId: copy.locationId,
+export async function listCollection(db: Db, viewerId: string, filter: CollectionFilter, pageSize = PAGE_SIZE) {
+  // Free: with its owner, not promised to anyone, and not already asked for by this viewer.
+  const free = sql`(${copy.holderId} = ${copy.ownerId} and not exists (select 1 from ${loan} where ${loan.copyId} = ${copy.id}
+    and (${loan.status} in ('approved', 'active') or (${loan.status} = 'requested' and ${loan.borrowerId} = ${viewerId}))))`;
+  const sorts: Record<(typeof SORTS)[number], (AnyColumn | SQL)[]> = {
+    name: [card.name],
+    type: [card.typeLine],
+    set: [printing.code],
+    rarity: [printing.variant],
+    condition: [copy.condition, copy.finish],
+    quantity: [count()],
+    location: [sql`place`],
+    owner: [owner.name],
   };
-  const where = and(
-    visibleTo(db, viewerId),
-    filter.query ? or(nameMatches(filter.query), codeMatches(filter.query)) : undefined,
-    filter.ownerId ? eq(copy.ownerId, filter.ownerId) : undefined,
-    filter.locationId ? sql`${filter.locationId} = any(${locationPath.ancestors})` : undefined,
-  );
+  const direction = filter.descending ? desc : asc;
   const rows = await db.select({
     ...columns,
-    place,
+    place: sql<string | null>`case when ${placeVisibleTo(db, viewerId)} then ${locationPath.path} end`.as("place"),
     count: count(),
-    copyIds: sql<number[]>`array_agg(${copy.id} order by ${copy.id})`,
+    free: sql<number>`(count(*) filter (where ${free}))::int`,
+    /** Free copies first, so taking some from the front takes ones that can move. */
+    copyIds: sql<number[]>`array_agg(${copy.id} order by ${free} desc, ${copy.id})`,
+    entries: sql<number>`(count(*) over ())::int`,
+    cards: sql<number>`(sum(count(*)) over ())::int`,
   }).from(copy)
     .innerJoin(printing, eq(printing.id, copy.printingId))
     .innerJoin(card, eq(card.id, printing.cardId))
     .innerJoin(owner, eq(owner.id, copy.ownerId))
     .innerJoin(holder, eq(holder.id, copy.holderId))
     .leftJoin(locationPath, eq(locationPath.id, copy.locationId))
-    .where(where)
+    .where(collectionWhere(db, viewerId, filter))
     .groupBy(...Object.values(columns), locationPath.userId, locationPath.hidden, locationPath.path)
-    .orderBy(asc(card.name), asc(printing.code), asc(owner.name), sql`min(${copy.id})`)
-    .limit(PAGE_SIZE + 1)
-    .offset((page - 1) * PAGE_SIZE);
-  return { rows: rows.slice(0, PAGE_SIZE), hasMore: rows.length > PAGE_SIZE };
+    .having(gte(count(), filter.atLeast ?? 1))
+    .orderBy(...sorts[filter.sort ?? "name"].map((c) => sql`${direction(c)} nulls last`), asc(card.name), asc(printing.code), sql`min(${copy.id})`)
+    .limit(pageSize)
+    .offset(((filter.page ?? 1) - 1) * pageSize);
+  return { rows, entries: rows[0]?.entries ?? 0, cards: rows[0]?.cards ?? 0 };
 }
 export type CollectionRow = Awaited<ReturnType<typeof listCollection>>["rows"][number];
+
+/** Every location this viewer may know about, for filtering. */
+export const listVisibleLocations = (db: Db, viewerId: string) =>
+  db.select({ id: locationPath.id, path: locationPath.path, userId: locationPath.userId, userName: user.name })
+    .from(locationPath).innerJoin(user, eq(user.id, locationPath.userId))
+    .where(placeVisibleTo(db, viewerId)).orderBy(asc(user.name), asc(locationPath.path));
+
+/** How many of each card a filter matches, over all its pages. */
+export async function countCards(db: Db, viewerId: string, filter: CollectionFilter) {
+  const { rows } = await listCollection(db, viewerId, { ...filter, page: 1 }, 1_000_000);
+  const counts = new Map<number, number>();
+  for (const r of rows) counts.set(r.cardId, (counts.get(r.cardId) ?? 0) + r.count);
+  const cards = await db.select().from(card).where(inArray(card.id, [...counts.keys()])).orderBy(asc(card.name));
+  return cards.map((c) => ({ ...c, count: counts.get(c.id)! }));
+}
 
 export async function addCopies(db: Db, userId: string, input: {
   printingId: number; finish: string; condition: Condition; locationId: number | null; quantity: number;

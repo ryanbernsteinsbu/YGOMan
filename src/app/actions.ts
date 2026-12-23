@@ -7,6 +7,8 @@ import * as collection from "@/core/collection";
 import { CONDITIONS } from "@/core/conditions";
 import { UserError } from "@/core/errors";
 import * as friends from "@/core/friends";
+import { type FilterParams, toFilter } from "@/core/filter-params";
+import * as lists from "@/core/lists";
 import * as loans from "@/core/loans";
 import { db } from "@/db";
 
@@ -41,6 +43,21 @@ const NewCopies = z.object({
 });
 export const addCopies = async (input: z.infer<typeof NewCopies>) =>
   run(NewCopies, input, (me, v) => collection.addCopies(db, me, v));
+
+export const readList = async (text: string) =>
+  run(z.string().max(500_000, "That list is too long."), text, (_, v) => lists.readList(db, v));
+export const addMany = async (items: z.infer<typeof NewCopies>[]) =>
+  run(z.array(NewCopies).min(1, "Choose at least one card.").max(1000), items, (me, v) => lists.addMany(db, me, v));
+
+const Export = z.object({
+  game: z.string(),
+  format: z.string(),
+  copyIds: z.array(Id).max(10_000, "Select fewer cards.").optional(),
+  params: z.record(z.string(), z.string()).optional(),
+});
+export const writeList = async (input: z.infer<typeof Export>) =>
+  run(Export, input, (me, v) =>
+    lists.writeList(db, me, v.copyIds ? { copyIds: v.copyIds } : toFilter(v.params as FilterParams ?? {}, me), v.game, v.format));
 
 const Change = z.object({
   copyIds: Ids,

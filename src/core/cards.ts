@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, like, or, sql, type SQL } from "drizzle-orm";
+import { and, type AnyColumn, asc, eq, ilike, like, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db";
 import { card, printing } from "@/db/schema";
 import { getGame } from "@/games";
@@ -8,10 +8,20 @@ import { UserError } from "./errors";
 export const toSearchName = (s: string) =>
   s.normalize("NFKD").replace(/[\u0300-\u036f'’.]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-/** Every typed word must appear somewhere in the name. */
+/** Every typed word must appear somewhere in the text. */
+export const hasWords = (column: AnyColumn, words: string): SQL | undefined =>
+  and(...words.split(/\s+/).filter(Boolean).map((w) => ilike(column, `%${w.replace(/[\\%_]/g, "\\$&")}%`)));
+
+/** Like hasWords, but a word that some type has in full must match in full: "spell" isn't Spellcaster. */
+export const typeMatches = (query: string): SQL | undefined =>
+  and(...query.split(/\s+/).filter(Boolean).map((word) => {
+    const whole = sql`${card.typeLine} ~* ${`\\m${word.replace(/[^\w]/g, "\\$&")}\\M`}`;
+    return or(whole, and(hasWords(card.typeLine, word), sql`not exists (select 1 from ${card} where ${whole})`));
+  }));
+
 export const nameMatches = (query: string): SQL | undefined => {
-  const words = toSearchName(query).split(" ").filter(Boolean);
-  return words.length ? and(...words.map((w) => ilike(card.searchName, `%${w}%`))) : sql`false`;
+  const words = toSearchName(query);
+  return words ? hasWords(card.searchName, words) : ilike(card.name, `%${query.trim().replace(/[\\%_]/g, "\\$&")}%`);
 };
 
 /** A set code, whole or started ("MACR-EN036", "macr-"), or a TCGplayer product number. */
@@ -52,7 +62,7 @@ export async function searchCards(db: Db, query: string): Promise<CardHit[]> {
 const hit = (c: typeof card.$inferSelect) => ({
   cardId: c.id,
   name: c.name,
-  typeLine: getGame(c.game).describe(c.attributes).typeLine,
+  typeLine: c.typeLine,
 });
 
 const pick = ({ id, code, variant, label }: typeof printing.$inferSelect) => ({ id, code, variant, label });
