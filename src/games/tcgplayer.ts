@@ -1,0 +1,54 @@
+import path from "node:path";
+import { z } from "zod";
+import { cachedJson } from "./download";
+
+const BASE = "https://tcgcsv.com/tcgplayer"; // public daily copy of TCGplayer's catalogue
+
+const Groups = z.object({ results: z.array(z.object({ groupId: z.number(), name: z.string() })) });
+const Products = z.object({
+  results: z.array(z.object({
+    productId: z.number(),
+    name: z.string(),
+    url: z.string(),
+    extendedData: z.array(z.object({ name: z.string(), value: z.string() })),
+  })),
+});
+const Prices = z.object({
+  results: z.array(z.object({ productId: z.number(), subTypeName: z.string(), marketPrice: z.number().nullable() })),
+});
+
+export interface TcgProduct {
+  productId: number;
+  name: string;
+  url: string;
+  setName: string;
+  number: string;
+  rarity: string;
+  prices: Record<string, number | null>;
+}
+
+/** Every single card TCGplayer lists for a game. Sealed products have no number and are left out. */
+export async function loadTcgplayer(categoryId: number, cacheDir: string): Promise<TcgProduct[]> {
+  const get = (route: string) =>
+    cachedJson(`${BASE}/${categoryId}/${route}`, path.join(cacheDir, `${route.replace("/", "-")}.json`));
+
+  const products: TcgProduct[] = [];
+  for (const group of Groups.parse(await get("groups")).results) {
+    const list = Products.parse(await get(`${group.groupId}/products`)).results;
+    const prices = Map.groupBy(Prices.parse(await get(`${group.groupId}/prices`)).results, (p) => p.productId);
+    for (const p of list) {
+      const data = Object.fromEntries(p.extendedData.map((d) => [d.name, d.value]));
+      if (!data.Number) continue;
+      products.push({
+        productId: p.productId,
+        name: p.name,
+        url: p.url,
+        setName: group.name,
+        number: data.Number,
+        rarity: data.Rarity ?? "Unknown",
+        prices: Object.fromEntries((prices.get(p.productId) ?? []).map((x) => [x.subTypeName, x.marketPrice])),
+      });
+    }
+  }
+  return products;
+}

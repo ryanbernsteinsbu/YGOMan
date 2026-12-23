@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { defineGame } from "../types";
+import { loadCatalog } from "./catalog";
+
+const Attributes = z.object({
+  type: z.string(),
+  frame: z.string(),
+  race: z.string(),
+  text: z.string(),
+  attribute: z.string().nullable(),
+  archetype: z.string().nullable(),
+  atk: z.number().nullable(),
+  def: z.number().nullable(),
+  level: z.number().nullable(),
+  scale: z.number().nullable(),
+  link: z.number().nullable(),
+  linkMarkers: z.array(z.string()),
+});
+export type YgoAttributes = z.infer<typeof Attributes>;
+
+const points = (n: number | null) => (n === -1 ? "?" : n);
+
+export const ygo = defineGame<YgoAttributes>({
+  id: "ygo",
+  name: "Yu-Gi-Oh!",
+  attributes: Attributes,
+  loadCatalog,
+  describe(a) {
+    const isMonster = a.attribute !== null;
+    const stats: [string, string | number | null][] = [
+      ["Attribute", a.attribute],
+      [a.frame.startsWith("xyz") ? "Rank" : "Level", a.level],
+      ["Link", a.link],
+      ["Link arrows", a.linkMarkers.join(", ") || null],
+      ["Scale", a.scale],
+      ["ATK", isMonster ? points(a.atk) : null],
+      ["DEF", isMonster && a.link === null ? points(a.def) : null],
+      ["Archetype", a.archetype],
+    ];
+    return {
+      typeLine: `${a.race} ${a.type}`,
+      stats: stats.flatMap(([label, value]) => (value === null ? [] : [{ label, value: String(value) }])),
+      text: a.text,
+    };
+  },
+});

@@ -1,0 +1,109 @@
+import path from "node:path";
+import { z } from "zod";
+import { cachedJson } from "../download";
+import { loadTcgplayer, type TcgProduct } from "../tcgplayer";
+import type { Catalog } from "../types";
+import type { YgoAttributes } from "./index";
+
+const Cards = z.object({
+  data: z.array(z.object({
+    id: z.number(),
+    name: z.string(),
+    humanReadableCardType: z.string(),
+    frameType: z.string(),
+    desc: z.string(),
+    race: z.string(),
+    attribute: z.string().nullish(),
+    archetype: z.string().nullish(),
+    atk: z.number().nullish(),
+    def: z.number().nullish(),
+    level: z.number().nullish(),
+    scale: z.number().nullish(),
+    linkval: z.number().nullish(),
+    linkmarkers: z.array(z.string()).nullish(),
+    card_sets: z.array(z.object({ set_code: z.string() })).nullish(),
+    card_images: z.array(z.object({ image_url: z.string(), image_url_small: z.string() })),
+    misc_info: z.array(z.object({ treated_as: z.string().optional() })).optional(),
+  })),
+});
+export type YgoproCard = z.infer<typeof Cards>["data"][number];
+
+export async function loadCatalog(cacheDir: string): Promise<Catalog<YgoAttributes>> {
+  const cards = Cards.parse(
+    await cachedJson("https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes", path.join(cacheDir, "cards.json")),
+  ).data;
+  return buildCatalog(cards, await loadTcgplayer(2, path.join(cacheDir, "tcgplayer")));
+}
+
+const normalise = (s: string) =>
+  s.normalize("NFKD").replace(/&#0?39;|&apos;/g, "").replace(/&amp;/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Joins TCGplayer's printings to YGOPRODeck's cards. */
+export function buildCatalog(source: YgoproCard[], products: TcgProduct[]): Catalog<YgoAttributes> {
+  const byName = Map.groupBy(source, (c) => normalise(c.name));
+  const byCode = new Map<string, Set<YgoproCard>>();
+  for (const c of source) {
+    for (const { set_code } of c.card_sets ?? []) byCode.set(set_code, (byCode.get(set_code) ?? new Set()).add(c));
+  }
+
+  function match(p: TcgProduct): { card: YgoproCard; label: string | null } | undefined {
+    const sameCode = byCode.get(p.number) ?? new Set();
+    // TCGplayer adds notes to names: "Raigeki (Alternate Art)", "The King of D. - LC06-EN002".
+    const notes: string[] = [];
+    let name = p.name;
+    for (;;) {
+      const named = byName.get(normalise(name));
+      if (named) {
+        const card = named.find((c) => sameCode.has(c)) ?? named[0];
+        return { card, label: notes.filter((n) => n !== p.rarity && n !== p.number).join(", ") || null };
+      }
+      const note = name.match(/^(.+?)\s*(?:\(([^()]*)\)| - ([A-Z0-9]+-[A-Z0-9]+))$/);
+      if (!note) break;
+      name = note[1];
+      notes.unshift(note[2] ?? note[3]);
+    }
+    return sameCode.size === 1 ? { card: [...sameCode][0], label: null } : undefined;
+  }
+
+  const catalog: Catalog<YgoAttributes> = { cards: source.map(toCard), printings: [], unmatched: [] };
+  for (const p of products) {
+    const found = match(p);
+    if (!found) {
+      catalog.unmatched.push(`${p.number}  ${p.name}  (${p.setName})`);
+      continue;
+    }
+    catalog.printings.push({
+      cardExternalId: String(found.card.id),
+      productId: p.productId,
+      code: p.number,
+      setName: p.setName,
+      variant: p.rarity,
+      label: found.label,
+      url: p.url,
+      prices: p.prices,
+    });
+  }
+  return catalog;
+}
+
+const toCard = (c: YgoproCard) => ({
+  externalId: String(c.id),
+  name: c.name,
+  copyKey: c.misc_info?.[0]?.treated_as || c.name,
+  imageUrl: c.card_images[0]?.image_url ?? null,
+  thumbUrl: c.card_images[0]?.image_url_small ?? null,
+  attributes: {
+    type: c.humanReadableCardType,
+    frame: c.frameType,
+    race: c.race,
+    text: c.desc,
+    attribute: c.attribute ?? null,
+    archetype: c.archetype ?? null,
+    atk: c.atk ?? null,
+    def: c.def ?? null,
+    level: c.level ?? null,
+    scale: c.scale ?? null,
+    link: c.linkval ?? null,
+    linkMarkers: c.linkmarkers ?? [],
+  },
+});
