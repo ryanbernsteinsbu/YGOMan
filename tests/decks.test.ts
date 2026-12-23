@@ -89,6 +89,10 @@ test("deck lists come in as they are, and go out the same", async () => {
   expect(list.zones).toEqual({ main: [id["101"], id["104"], id["104"]], extra: [old], side: [old] });
   expect(list.unknown).toEqual(["999"]);
   expect(await writeDeckList(db, "ygo", "ydk", list.zones)).toBe("#main\n101\n104\n104\n#extra\n511002994\n!side\n511002994\n");
+  for (const end of ["\n", "\r\n", "\r"]) {
+    const { zones } = await readDeckList(db, ["\uFEFF101,Weak Tuner,Effect Monster,2", "7391448,Goyo Guardian,Synchro Monster,1", ""].join(end), "tcg");
+    expect(zones).toEqual({ main: [id["101"], id["101"]], extra: [id["7391448"]], side: [] });
+  }
   await expect(readDeckList(db, `#main\n${"101\n".repeat(1001)}`, null)).rejects.toThrow("too many");
   // For a collection both versions are the same card.
   expect((await readList(db, "#main\n511002994\n7391448\n")).entries).toMatchObject([{ name: "Goyo Guardian", quantity: 2 }]);

@@ -13,7 +13,8 @@ export const exportFormats = (game: GameModule) =>
   game.listFormats.filter((f) => f.write).map(({ id, name, extension }) => ({ game: game.id, id, name, extension }));
 
 /** Recognises a deck list in any format any game knows. */
-export function parseList(text: string) {
+export function parseList(input: string) {
+  const text = input.replace(/\r\n?/g, "\n"); // some programs end lines with only a carriage return
   for (const game of games) {
     for (const format of game.listFormats) {
       const list = format.parse(text);
