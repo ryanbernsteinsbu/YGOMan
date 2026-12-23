@@ -101,7 +101,9 @@ Notes:
 - Bots are for testing and always take the first card.
 - A drafted deck is a deck of kind `drafted`: no banlist, and the side deck becomes "Not used".
 - The charts count traits, which each game names in its `deck` settings (`traits`). Yu-Gi-Oh has archetypes, card types and attributes. One bar per trait is cut into slices as wide as their share. The 8 biggest values have a colour and keep it while they stay among the 8.
-- Pegasus mode is a draft setting, off by default. After the draft, everyone sees the same random rule at the same moment: every few rounds, counted by the host with "Next round", or whenever the host wants one. The app can't see the duels, so it can't count rounds itself. The rules are data in the game module (`announcer`), so another game can have its own or none. A rule only comes back once all others were used.
+- Pegasus mode is a draft setting, off by default. After every few picks (5 by default) everyone waits for each other, and then the same random event hits all decks at once. People choose an opponent, a card in their own deck, or a card from a few shown, in 15 seconds; after that the choice is random. Then everyone sees pictures of what they won and lost.
+- `src/core/draft-events.ts` runs the events and knows no game. The 40 events are a list in `src/games/ygo/pegasus.ts` (`draftEvents` in the game module), so another game can have its own or none. No event comes back before all others that work at that moment were used.
+- In one event, every opponent can be chosen only once, so nobody is hit by everyone. Events only use cards from the cube: first those in no pack, then copies. If events leave a deck below the smallest main deck, it is filled up at the end with random cards, at most as many as events took.
 - Other ways to draft, such as Winston or Grid, are not built. They would need their own rules file and table.
 
 ## Realize

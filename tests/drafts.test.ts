@@ -206,27 +206,29 @@ test("browsers hear of every change once, and see who is there", async () => {
   expect(await pollDraft(db, ann, "nope", null)).toBe("gone");
 });
 
-test("announced rules wait for the end of the draft, then come every few rounds or from the host", async () => {
-  const rules = getGame("ygo").announcer!.rules;
-  const token = await room({ announcer: true, announceEvery: 2 });
+test("events stop everyone for a choice, show what happened, and only to the player it happened to", async () => {
+  const token = await room({ events: true, eventEvery: 1, timer: 0 });
   await act(db, bob, token, { type: "join" });
-  await act(db, ann, token, { type: "start" });
-  await expect(act(db, ann, token, { type: "announce" })).rejects.toThrow("after a draft");
-  for (let i = 0; i < 20 && (await getDraft(db, token))!.status !== "done"; i++) { await pickFirst(token, ann); await pickFirst(token, bob); }
-  await expect(act(db, bob, token, { type: "announce" })).rejects.toThrow();
-  expect((await view(token, bob)).announcements).toMatchObject({ count: 0, round: 0, rules: [] });
-  const round = (who: Viewer, n: number) => act(db, who, token, { type: "round", n });
-  await expect(round(bob, 1)).rejects.toThrow();
-  await round(ann, 1);
-  expect((await view(token, bob)).announcements).toMatchObject({ round: 1, count: 0 });
-  await Promise.all([round(ann, 2), round(ann, 2)]); // a double click
-  expect((await view(token, bob)).announcements).toMatchObject({ round: 2, count: 1 });
-  const [hers, his] = [(await view(token, ann)).announcements!, (await view(token, bob)).announcements!];
-  expect(hers.rules).toEqual(his.rules);
-  expect(rules).toContain(hers.rules[0]);
-  await act(db, ann, token, { type: "announce" });
-  expect((await view(token, ann)).announcements).toMatchObject({ round: 2, count: 2 });
-
-  const without = await room({ bots: 1 });
-  expect((await view(without, ann)).announcements).toBeNull();
+  await act(db, ann, token, { type: "start" }, 0);
+  await pickFirst(token, ann);
+  expect(await view(token, ann)).toMatchObject({ turn: null, eventIn: 0, event: null }); // waits for Bob
+  await expect(act(db, ann, token, { type: "pick", turn: 1, chosen: [0] })).rejects.toThrow("Wait for the event");
+  await act(db, bob, token, { type: "pick", turn: 0, chosen: [0] }, 1_000);
+  const event = (await view(token, ann)).event!;
+  expect(event).toMatchObject({ n: 1 });
+  expect((await view(token, eve)).event).toBeNull();
+  // Nobody does anything: choices are made at 16 s, and the results close by themselves later.
+  if (event.phase === "choose") await pollDraft(db, ann, token, null, 16_600);
+  const [hers, his] = [(await view(token, ann)).event!, (await view(token, bob)).event!];
+  expect([hers.phase, his.phase]).toEqual(["show", "show"]);
+  expect(hers.log.length + his.log.length).toBeGreaterThan(0);
+  await act(db, ann, token, { type: "seen", event: 1 }, 17_000);
+  for (let at = 40_000; (await getDraft(db, token))!.status !== "done" && at < 4_000_000; at += 20_000) {
+    for (const who of [ann, bob]) { const { turn } = await view(token, who); if (turn) await act(db, who, token, { type: "pick", turn: turn.n, chosen: [0] }, at); }
+    await pollDraft(db, ann, token, null, at + 16_600);
+  }
+  const done = (await getDraft(db, token))!;
+  expect(done).toMatchObject({ status: "done", due: null });
+  expect(done.state!.pastEvents!.length).toBeGreaterThan(1);
+  expect(await saveDraftedDeck(db, ann, token)).toBeGreaterThan(0);
 });

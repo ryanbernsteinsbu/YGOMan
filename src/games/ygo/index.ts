@@ -56,7 +56,7 @@ export const ygo = defineGame<YgoAttributes>({
   listFormats: [ydk, ydke, csv],
   deck,
   suggestFlags,
-  announcer: pegasus,
+  draftEvents: { name: "Pegasus", list: pegasus },
   traitsOf: (a) => ({
     archetype: a.archetypes,
     ...(a.kind !== "Other" && { type: [a.kind] }),

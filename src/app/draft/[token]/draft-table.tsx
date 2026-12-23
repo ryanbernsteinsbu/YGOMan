@@ -15,7 +15,7 @@ import { useStoredFlag } from "@/components/use-stored-flag";
 import { type DeckCard, emptyDeck, sortDeck } from "@/core/deck-rules";
 import type { DraftView } from "@/core/drafts";
 import type { DeckSettings } from "@/games/types";
-import { Announcements } from "./announcements";
+import { CardRow, EventLog, EventWindow } from "./event-window";
 import { useSecondsLeft } from "./countdown";
 import type { Act, LiveDraft } from "./use-draft";
 
@@ -77,16 +77,20 @@ export function DraftTable({ token, draft: { view, cards, received }, game, list
       {view.status === "done"
         ? <Finished token={token} lists={lists} signedIn={signedIn} mainMin={settings.mainMin} />
         : <Seats view={view} act={act} />}
-      {view.announcements && <Announcements announcements={view.announcements} isHost={view.isHost} act={act} />}
+      {view.refill.length > 0 && <section className="panel mt-3 p-4"><h2 className="mb-3 font-semibold">Events left your deck too small, so you got these random cards</h2><CardRow ids={view.refill} cards={cards} /></section>}
+      {view.event && view.event.phase !== "over" && !view.event.seen && !view.paused && (
+        <EventWindow key={`${view.event.n}-${view.event.phase}`} event={view.event} by={view.eventsBy} cards={cards} received={received} game={game} act={act} />
+      )}
 
       {view.status === "drafting" && round && (
         <section aria-label="Pack" className="panel mt-3 p-3">
           <div className="mb-2 flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2">
             <h2 className="font-semibold">
               Pack {round.n} of {round.of}{round.extra && ` (${zones[1]?.name.toLowerCase()})`}
-              {turn && round.size > 0 && <span className="font-normal text-muted"> · Pick {Math.floor((round.size - turn.pack.length) / each) + 1} of {Math.ceil(round.size / each)}</span>}
+              {turn && round.size > 0 && <span className="font-normal text-muted"> · Pick {Math.max(1, Math.floor((round.size - turn.pack.length) / each) + 1)} of {Math.ceil(round.size / each)}</span>}
             </h2>
             {turn && turn.msLeft !== null && !view.paused && <Countdown key={turn.n} deadline={received + turn.msLeft} of={settings.timer} />}
+            {turn && view.eventIn !== null && <p className="text-sm text-muted">{view.eventsBy} in {count(view.eventIn, "pick")}</p>}
             {turn && <p className="text-sm text-muted">{turn.burn ? `Choose ${count(turn.take, "card")} to keep, then ${count(turn.burn, "card")} to throw away.` : turn.take > 1 ? `Choose ${turn.take} cards.` : ""}</p>}
             {turn && <button className="btn-main ml-auto min-h-12! px-8!" disabled={!ready} onClick={() => take(chosen)}><Check />{size === 1 ? "Take card" : `Confirm ${chosen.length} of ${size}`}</button>}
           </div>
@@ -112,7 +116,7 @@ export function DraftTable({ token, draft: { view, cards, received }, game, list
                 );
               })}
             </ul>
-          ) : <p className="py-10 text-center text-muted">Waiting for the next pack…</p>}
+          ) : <p className="py-10 text-center text-muted">{view.event && view.event.phase !== "over" ? "Waiting for everyone to see the event…" : view.eventIn === 0 ? `Waiting for the others. Then ${view.eventsBy} has something planned…` : "Waiting for the next pack…"}</p>}
         </section>
       )}
 
@@ -143,6 +147,14 @@ export function DraftTable({ token, draft: { view, cards, received }, game, list
             : <p className="py-4 text-center text-sm text-muted">No cards yet</p>}
         </section>
       ))}
+
+      {view.event?.phase === "over" && (
+        <details className="panel mt-2 p-3">
+          <summary className="cursor-pointer font-semibold">Last event: {view.event.name}</summary>
+          <p className="mt-2 mb-3 text-sm text-muted">{view.event.text}</p>
+          <EventLog event={view.event} cards={cards} />
+        </details>
+      )}
 
       {hover && !look && <HoverWindow key={hover.card.id} hover={hover} control={hovering} format={null} flags={[]} />}
       {look && (

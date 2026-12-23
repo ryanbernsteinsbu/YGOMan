@@ -7,8 +7,9 @@ import { getGame } from "@/games";
 import { type Cards, settingsFor } from "./deck-rules";
 import { createDeck, getDeck, loadDeckCards, writeDeckList } from "./decks";
 import {
-  announceRule, cubeParts, DEFAULTS, DraftSettings, expire, isDone, nextDue, pick, type DraftState, type Player, resettle, select, setPaused, shuffle, startDraft, startRound, turnSize, whyNotStart,
+  cubeParts, DEFAULTS, DraftSettings, eventOn, expire, isDone, nextDue, pick, type DraftState, type Player, resettle, select, setPaused, shuffle, startDraft, turnSize, waitsForEvent, whyNotStart,
 } from "./draft-rules";
+import { answerEvent, eventOptions, eventStep, type EventWorld, expireEvent, needsEvents, runEvents, seeEvent } from "./draft-events";
 import { UserError } from "./errors";
 import { friendIds } from "./friends";
 
@@ -28,8 +29,9 @@ export const DraftAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("select"), ...Turn }),
   z.object({ type: z.literal("pause"), paused: z.boolean() }),
   z.object({ type: z.literal("auto"), player: z.string(), auto: z.boolean() }),
-  z.object({ type: z.literal("round"), n: z.number().int() }),
-  z.object({ type: z.literal("announce") }),
+  /** An answer in an event: which event, which of its choices, and cards or a seat. */
+  z.object({ type: z.literal("choose"), event: z.number().int(), step: z.number().int(), chosen: z.array(z.number().int()).max(10) }),
+  z.object({ type: z.literal("seen"), event: z.number().int() }),
   z.object({ type: z.literal("close") }),
 ]);
 export type DraftAction = z.infer<typeof DraftAction>;
@@ -79,7 +81,15 @@ const save = (db: Db, row: Row, values: Partial<Row>) =>
   }).where(eq(draft.token, row.token));
 const dueDate = (state: DraftState) => { const due = nextDue(state); return due === null ? null : new Date(due); };
 
-const announcerOf = (row: Row) => (row.settings.announcer ? getGame(row.game).announcer : undefined);
+async function eventWorld(db: Db, row: Row): Promise<EventWorld> {
+  const { main, extra, free } = cubeParts(row.cube, getGame(row.game).deck);
+  return { events: getGame(row.game).draftEvents?.list ?? [], cards: await loadDeckCards(db, [...main, ...extra, ...free]), cube: [...main, ...extra] };
+}
+/** Saves the draft after someone did something in it, with any event that sets off. */
+async function saveState(tx: Db, row: Row, state: DraftState, now: number, values: Partial<Row> = {}) {
+  const next = needsEvents(state, row.settings) ? runEvents(state, row.settings, values.players ?? row.players, await eventWorld(tx, row), now) : state;
+  await save(tx, row, { ...values, state: next });
+}
 
 export const act = (db: Db, viewer: Viewer, token: string, action: DraftAction, now = Date.now()) => change(db, token, async (tx, row) => {
   const seat = seatOf(row, viewer);
@@ -130,14 +140,14 @@ export const act = (db: Db, viewer: Viewer, token: string, action: DraftAction, 
       const no = whyNotStart(row.settings, all.length, { main: cube.main.length, extra: cube.extra.length });
       if (no) throw new UserError(no);
       const players = row.settings.randomSeats ? shuffle(all) : all;
-      await save(tx, row, { cube: row.cube, name: row.name, rules: row.rules, players, invited: [], state: startDraft(row.settings, players, cube, now) });
+      await saveState(tx, row, startDraft(row.settings, players, cube, now), now, { cube: row.cube, name: row.name, rules: row.rules, players, invited: [] });
       return;
     }
     case "pick": {
       if (!me) throw new UserError("You aren't in this draft.");
       const state = pick(running(), row.settings, row.players, seat, action.turn, action.chosen, now);
       if (typeof state === "string") throw new UserError(state);
-      await save(tx, row, { state });
+      await saveState(tx, row, state, now);
       return;
     }
     case "select":
@@ -145,21 +155,22 @@ export const act = (db: Db, viewer: Viewer, token: string, action: DraftAction, 
       return;
     case "pause":
       hostOnly();
-      await save(tx, row, { state: setPaused(running(), row.settings, row.players, action.paused, now) });
+      await saveState(tx, row, setPaused(running(), row.settings, row.players, action.paused, now), now);
       return;
     case "auto": {
       if (action.player !== me?.id) hostOnly();
       const state = running();
       const players = row.players.map((p) => (p.id === action.player && !p.bot ? { ...p, auto: action.auto } : p));
-      await save(tx, row, { players, state: resettle(state, row.settings, players, now) });
+      await saveState(tx, row, resettle(state, row.settings, players, now), now, { players });
       return;
     }
-    case "round":
-    case "announce": {
-      hostOnly();
-      const rules = announcerOf(row)?.rules.length;
-      if (!rules || row.status !== "done" || !row.state) throw new UserError("Rules are only announced after a draft that has them switched on.");
-      await save(tx, row, { state: action.type === "round" ? startRound(row.state, row.settings, rules, action.n) : announceRule(row.state, rules) });
+    case "choose":
+    case "seen": {
+      if (!me) throw new UserError("You aren't in this draft.");
+      const state = action.type === "seen" ? seeEvent(running(), seat, action.event)
+        : answerEvent(running(), await eventWorld(tx, row), seat, action.event, action.step, action.chosen);
+      if (typeof state === "string") throw new UserError(state);
+      await saveState(tx, row, state, now);
       return;
     }
     case "close":
@@ -169,11 +180,12 @@ export const act = (db: Db, viewer: Viewer, token: string, action: DraftAction, 
   }
 });
 
-/** Picks for everyone whose time is up. */
+/** Picks and chooses for everyone whose time is up. */
 export const tick = (db: Db, token: string, now = Date.now()) => change(db, token, async (tx, row) => {
   if (!row.state) return;
-  const state = row.status === "drafting" ? expire(row.state, row.settings, row.players, now) : row.state;
-  if (state !== row.state) await save(tx, row, { state });
+  const state = row.status !== "drafting" ? row.state
+    : eventOn(row.state) ? expireEvent(row.state, await eventWorld(tx, row), now) : expire(row.state, row.settings, row.players, now);
+  if (state !== row.state) await saveState(tx, row, state, now);
   else await tx.update(draft).set({ due: dueDate(state) }).where(eq(draft.token, token)); // or every request would look again
 }).catch((error) => { if (!(error instanceof UserError)) throw error; }); // closed meanwhile
 
@@ -206,15 +218,39 @@ export async function pollDraft(db: Db, viewer: Viewer, token: string, known: st
   return row ? { key, view: await draftView(db, row, viewer, online, now) } : "gone";
 }
 
+/** An event as one player sees it: their own choices and what it did to them, and nothing about the others. */
+function eventView(row: Row, state: DraftState, seat: number, now: number) {
+  const { list = [] } = getGame(row.game).draftEvents ?? {};
+  const e = state.event;
+  const def = list.find((x) => x.id === e?.id);
+  if (!e || !def) return null;
+  const world = { events: list, cards: {}, cube: [] };
+  const mine = e.seats[seat];
+  const step = e.phase === "choose" ? eventStep(e, world, seat) : null;
+  const target = def.steps.findIndex((x) => x.kind === "player");
+  const who = (i: number | undefined) => (i === undefined ? null : i === seat ? "you" : row.players[i].name);
+  return {
+    n: e.n, name: def.name, text: def.text, phase: e.phase, seen: mine.seen, late: mine.late, target: who(target >= 0 ? mine.answers[target]?.[0] : undefined),
+    msLeft: Math.max(0, e.deadline - (state.pausedAt ?? now)),
+    waitingFor: e.phase === "choose" ? e.seats.filter((_, i) => eventStep(e, world, i)).length : 0,
+    step: step && {
+      n: mine.answers.length, of: def.steps.length, kind: step.kind, ask: mine.ask, keep: step.kind === "cards" ? step.keep : 1,
+      options: eventOptions(e, world, seat).map((value) => ({ value, name: step.kind === "player" ? row.players[value].name : null })),
+    },
+    /** The card of their own that was chosen, by them, by chance, or because no other fit. */
+    chosen: e.phase === "choose" ? [] : def.steps.flatMap((x, i) => (x.kind === "own" ? mine.answers[i] : [])),
+    log: e.phase === "choose" ? [] : mine.log.map((l) => ({ how: l.how, ids: l.ids, who: who(l.who) })),
+  };
+}
+
 /** What one person may know about a draft. Other people's picks never leave the server, not even afterwards. */
 export async function draftView(db: Db, row: Row, viewer: Viewer, online: Set<string>, now = Date.now()) {
   const seat = seatOf(row, viewer);
   const isHost = viewer.userId === row.hostId;
   const { state, settings } = row;
   const mine = state && seat >= 0 ? state.seats[seat] : null;
-  const pack = mine?.packs[0];
-  const announcer = announcerOf(row);
-  const announced = state?.announced ?? { past: [], round: 0 };
+  const waits = Boolean(mine && state && (eventOn(state) || waitsForEvent(settings, mine)));
+  const pack = waits ? undefined : mine?.packs[0];
   const cube = cubeParts(row.cube, getGame(row.game).deck);
   const invited = isHost && row.invited.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, row.invited)) : [];
   return {
@@ -232,12 +268,13 @@ export async function draftView(db: Db, row: Row, viewer: Viewer, online: Set<st
       msLeft: mine.deadline === null ? null : Math.max(0, mine.deadline - (state!.pausedAt ?? now)),
     } : null,
     picked: mine?.picked ?? [],
-    /** Who announces rules in this game, if anyone, for the settings. */
-    announcer: getGame(row.game).announcer?.name ?? null,
-    announcements: announcer && row.status === "done" ? {
-      name: announcer.name, every: settings.announceEvery, round: announced.round, count: announced.past.length,
-      rules: announced.past.slice(-20).reverse().map((i) => announcer.rules[i]),
-    } : null,
+    /** Who is behind this game's events, if it has any. */
+    eventsBy: getGame(row.game).draftEvents?.name ?? null,
+    /** Picks until the next event, or null without events. */
+    eventIn: mine && settings.events && row.status === "drafting" ? Math.max(0, settings.eventEvery - (mine.since ?? 0)) : null,
+    event: state && seat >= 0 ? eventView(row, state, seat, now) : null,
+    /** Cards added at the end because events left this deck too small. */
+    refill: seat >= 0 ? state?.refill?.[seat] ?? [] : [],
   };
 }
 export type DraftView = Awaited<ReturnType<typeof draftView>>;

@@ -16,7 +16,9 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/api/d
   if (found === "gone") return new Response(null, { status: 404 });
   if (found === "same") return new Response(null, { status: 204 });
   const have = new Set(query.get("have")?.split(",").map(Number));
-  const cards = await loadDeckCards(db, [...found.view.turn?.pack ?? [], ...found.view.picked].filter((id) => !have.has(id)));
+  const { turn, picked, event } = found.view;
+  const shown = [...turn?.pack ?? [], ...picked, ...event?.log.flatMap((l) => l.ids) ?? [], ...event?.chosen ?? [], ...event?.step && event.step.kind !== "player" ? event.step.options.map((o) => o.value) : []];
+  const cards = await loadDeckCards(db, shown.filter((id) => !have.has(id)));
   return Response.json({ ...found, cards } satisfies DraftUpdate, { headers: { "Cache-Control": "no-store" } });
 }
 

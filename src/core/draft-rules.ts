@@ -24,17 +24,16 @@ export const DraftSettings = z.object({
   maxPlayers: whole("Players", 2, 8),
   randomSeats: z.boolean(),
   bots: whole("Bots", 0, 7),
-  /** Sudden rules during the duels after the draft, for games that have an announcer. */
-  announcer: z.boolean(),
-  /** Rounds from one to the next. */
-  announceEvery: whole("Rounds between rules", 1, 20),
+  /** Sudden events that change the draft, for games that have them. */
+  events: z.boolean(),
+  eventEvery: whole("Picks between events", 1, 30),
 });
 export type DraftSettings = z.infer<typeof DraftSettings>;
 
 export const DEFAULTS: DraftSettings = {
   packs: 3, packSize: 15, extra: "first", extraPacks: 1, extraPackSize: 10, take: 1, burn: 0, timer: 60,
   passing: "free", timeout: "random", mainMin: 40, maxPlayers: 8, randomSeats: true, bots: 0,
-  announcer: false, announceEvery: 3,
+  events: false, eventEvery: 5,
 };
 
 export interface Player {
@@ -58,6 +57,32 @@ interface Seat {
   deadline: number | null;
   /** Places in the pack in hand. Only used if time runs out. */
   selected: number[];
+  /** Picks since the last event. */
+  since?: number;
+  /** Cards events added, minus those they took. */
+  net?: number;
+}
+/** The event going on, or the last one. */
+export interface EventState {
+  id: string;
+  n: number;
+  phase: "choose" | "show" | "over";
+  deadline: number;
+  roll: number;
+  /** Cards already shown to someone, so two people don't get the same offer. */
+  shown: number[];
+  seats: {
+    /** One list per step already done: cards, or a seat. */
+    answers: number[][];
+    options: number[];
+    ask: string | null;
+    /** Their time ran out, so choices were made for them. */
+    late: boolean;
+    seen: boolean;
+    target?: number;
+    /** What it did to this player. `who` is the other seat. */
+    log: { how: "got" | "copy" | "from" | "pack" | "inPack" | "lost" | "lostBy" | "lostTo" | "hit"; ids: number[]; who?: number }[];
+  }[];
 }
 export interface DraftState {
   /** Rounds not opened yet. Each has one pack per seat. */
@@ -68,8 +93,13 @@ export interface DraftState {
   held: number[][];
   /** Set while paused. */
   pausedAt: number | null;
-  /** Rules announced since the draft ended, by number, newest last, and the round the duels are in. */
-  announced?: { past: number[]; round: number };
+  event?: EventState;
+  pastEvents?: string[];
+  /** Cube cards in no pack, and cards thrown away or destroyed. Only kept if there are events. */
+  reserve?: number[];
+  grave?: number[];
+  /** Cards each seat got at the end because events left their deck too small. */
+  refill?: number[][];
 }
 
 /** Splits a cube into what goes in main packs, in extra deck packs, and to every player. */
@@ -103,21 +133,31 @@ export function shuffle<T>(items: T[], random = Math.random): T[] {
 
 /** Deals the packs and opens the first round. The caller has checked whyNotStart. */
 export function startDraft(s: DraftSettings, players: Player[], cube: ReturnType<typeof cubeParts>, now: number, random = Math.random): DraftState {
+  const reserve: number[] = [];
   const deal = (cards: number[], rounds: number, size: number, extra: boolean) => {
     const pile = shuffle(cards, random);
-    return Array.from({ length: rounds }, () => ({ extra, packs: players.map(() => pile.splice(0, size)) }));
+    const dealt = Array.from({ length: rounds }, () => ({ extra, packs: players.map(() => pile.splice(0, size)) }));
+    reserve.push(...pile);
+    return dealt;
   };
   const unopened = s.extra === "mixed"
     ? deal([...cube.main, ...cube.extra], s.packs, s.packSize, false)
     : [...deal(cube.extra, s.extraPacks, s.extraPackSize, true), ...deal(cube.main, s.packs, s.packSize, false)];
   const state: DraftState = {
-    unopened, round: { n: 0, of: unopened.length, extra: false, size: 0 }, held: [], pausedAt: null,
+    unopened, round: { n: 0, of: unopened.length, extra: false, size: 0 }, held: [], pausedAt: null, ...(s.events && { reserve, grave: [] }),
     seats: players.map(() => ({ packs: [], picked: [...cube.free], turn: 0, deadline: null, selected: [] })),
   };
   return settle(state, s, players, now, random);
 }
 
-export const isDone = (state: DraftState) => !state.unopened.length && !state.held.length && state.seats.every((seat) => !seat.packs.length);
+export const eventOn = (state: DraftState) => state.event?.phase === "choose" || state.event?.phase === "show";
+/** Whether this seat has to wait for the next event before it can pick again. */
+export const waitsForEvent = (s: DraftSettings, seat: Seat) => s.events && (seat.since ?? 0) >= s.eventEvery;
+/** Whether the next event can start: someone waits for it, and nobody else has a pack left to pick from. */
+export const eventDue = (state: DraftState, s: DraftSettings) =>
+  !eventOn(state) && !isDone(state) && state.seats.some((seat) => waitsForEvent(s, seat)) && state.seats.every((seat) => waitsForEvent(s, seat) || !seat.packs.length);
+
+export const isDone = (state: DraftState) => !eventOn(state) && !state.unopened.length && !state.held.length && state.seats.every((seat) => !seat.packs.length);
 
 /** How many cards to take and to throw away from a pack. The last packs can be too small for both. */
 export function turnSize(s: DraftSettings, pack: number[]) {
@@ -130,7 +170,9 @@ function takeCards(state: DraftState, s: DraftSettings, at: number, chosen: numb
   const seat = state.seats[at];
   const pack = seat.packs.shift()!;
   seat.picked.push(...chosen.slice(0, turnSize(s, pack).take).map((i) => pack[i]));
+  state.grave?.push(...chosen.slice(turnSize(s, pack).take).map((i) => pack[i]));
   seat.turn++;
+  seat.since = (seat.since ?? 0) + 1;
   seat.deadline = null;
   seat.selected = [];
   const rest = pack.filter((_, i) => !chosen.includes(i));
@@ -150,8 +192,8 @@ function fill(s: DraftSettings, pack: number[], chosen: number[], random: () => 
 
 /** Does everything that needs no person: bots, automatic picks, packs with no choice left, new rounds and timers. */
 function settle(state: DraftState, s: DraftSettings, players: Player[], now: number, random: () => number): DraftState {
-  if (state.pausedAt !== null) return state;
-  while (!isDone(state)) {
+  if (state.pausedAt !== null || eventOn(state)) return state;
+  while (!isDone(state) && !eventDue(state, s)) {
     if (state.seats.every((seat) => !seat.packs.length)) {
       if (state.held.length) {
         state.held.forEach((pack, i) => state.seats[i].packs.push(pack));
@@ -162,14 +204,14 @@ function settle(state: DraftState, s: DraftSettings, players: Player[], now: num
         packs.forEach((pack, i) => state.seats[i].packs.push(pack));
       }
     }
-    const at = state.seats.findIndex(({ packs: [pack] }, i) => pack && (players[i].bot || players[i].auto || pack.length <= s.take));
+    const at = state.seats.findIndex(({ packs: [pack] }, i) => pack && !waitsForEvent(s, state.seats[i]) && (players[i].bot || players[i].auto || pack.length <= s.take));
     if (at < 0) break;
     const [pack] = state.seats[at].packs;
     const { take, burn } = turnSize(s, pack);
     // shortcut: bots are only for testing, so they take the first card. Rate the cards if people want to play against them.
     takeCards(state, s, at, players[at].bot ? [...pack.keys()].slice(0, take + burn) : fill(s, pack, [], random));
   }
-  for (const seat of state.seats) if (s.timer && seat.packs.length) seat.deadline ??= now + s.timer * 1000;
+  for (const seat of state.seats) if (s.timer && seat.packs.length && !waitsForEvent(s, seat)) seat.deadline ??= now + s.timer * 1000;
   return state;
 }
 
@@ -177,6 +219,7 @@ function settle(state: DraftState, s: DraftSettings, players: Player[], now: num
 export function pick(old: DraftState, s: DraftSettings, players: Player[], at: number, turn: number, chosen: number[], now: number, random = Math.random): DraftState | string {
   const [pack] = old.seats[at].packs;
   if (old.pausedAt !== null) return "The draft is paused.";
+  if (eventOn(old) || waitsForEvent(s, old.seats[at])) return "Wait for the event first.";
   if (!pack || old.seats[at].turn !== turn) return "That pack has already moved on.";
   const { take, burn } = turnSize(s, pack);
   if (chosen.length !== take + burn || new Set(chosen).size !== chosen.length || chosen.some((i) => !(i in pack))) return "Choose the right number of cards from the pack.";
@@ -210,7 +253,8 @@ export function setPaused(old: DraftState, s: DraftSettings, players: Player[], 
   if (paused) return { ...old, pausedAt: now };
   const waited = now - old.pausedAt!;
   const seats = old.seats.map((seat) => ({ ...seat, deadline: seat.deadline === null ? null : seat.deadline + waited }));
-  return settle(structuredClone({ ...old, seats, pausedAt: null }), s, players, now, random);
+  const event = old.event && { ...old.event, deadline: old.event.deadline + waited };
+  return settle(structuredClone({ ...old, seats, event, pausedAt: null }), s, players, now, random);
 }
 
 /** Lets automatic picks happen after someone was switched to them. */
@@ -219,22 +263,7 @@ export const resettle = (old: DraftState, s: DraftSettings, players: Player[], n
 
 /** When something next happens by itself, or null. */
 export function nextDue(state: DraftState): number | null {
+  if (eventOn(state)) return state.pausedAt === null ? state.event!.deadline : null;
   const deadlines = state.pausedAt === null ? state.seats.flatMap((s) => (s.packs.length && s.deadline !== null ? [s.deadline] : [])) : [];
   return deadlines.length ? Math.min(...deadlines) : null;
-}
-
-/** Announces a random rule. None comes back before all the others have been used. */
-export function announceRule(old: DraftState, rules: number, random = Math.random): DraftState {
-  const { past = [], round = 0 } = old.announced ?? {};
-  const used = past.slice(past.length - (past.length % rules));
-  const left = Array.from({ length: rules }, (_, i) => i).filter((i) => !used.includes(i) && i !== past.at(-1));
-  return { ...old, announced: { past: [...past, left[Math.floor(random() * left.length)]], round } };
-}
-
-/** Starts round `n` of the duels, with a new rule if it's time for one. A click that comes twice counts once. */
-export function startRound(old: DraftState, s: DraftSettings, rules: number, n: number): DraftState {
-  const { past = [], round = 0 } = old.announced ?? {};
-  if (n !== round + 1) return old;
-  const next = { ...old, announced: { past, round: n } };
-  return n % s.announceEvery ? next : announceRule(next, rules);
 }

@@ -47,7 +47,7 @@ export function useDraft(token: string) {
           for (const id of Object.keys(update.cards)) have.add(Number(id));
           setDraft((old) => ({ view: update.view, cards: { ...(old && old !== "gone" ? old.cards : {}), ...update.cards }, received: performance.now() }));
           status = update.view.status;
-          finished = status === "done" && !update.view.announcements;
+          finished = status === "done";
         }
         setConnected(true);
         if (document.visibilityState === "visible") lastSeen = performance.now();

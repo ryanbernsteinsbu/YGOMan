@@ -1,3 +1,4 @@
+import type { DraftEvent } from "@/core/draft-events";
 import type { ZodType } from "zod";
 
 export interface CatalogCard<Attrs> {
@@ -126,8 +127,8 @@ export interface GameModule<Attrs = unknown> {
   /** Deck flags this card probably deserves, best first. Rough guesses are fine. */
   suggestFlags(attributes: Attrs): string[];
   deck: DeckSettings;
-  /** Someone who can announce sudden rules during the duels after a draft. */
-  announcer?: { name: string; rules: string[] };
+  /** Sudden events for drafts, and who is behind them. */
+  draftEvents?: { name: string; list: DraftEvent[] };
 }
 
 /** Checks stored JSON before a module reads it, so callers needn't know its type. */
