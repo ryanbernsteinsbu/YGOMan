@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const LINKS = [["/collection", "Collection"], ["/add", "Add cards"], ["/locations", "Locations"], ["/loans", "Loans"], ["/friends", "Friends"]] as const;
+const LINKS = [["/collection", "Collection"], ["/decks", "Decks"], ["/add", "Add cards"], ["/locations", "Locations"], ["/loans", "Loans"], ["/friends", "Friends"]] as const;
 
 export function Nav({ badges }: { badges: Partial<Record<string, number>> }) {
   const path = usePathname();
@@ -13,7 +13,7 @@ export function Nav({ badges }: { badges: Partial<Record<string, number>> }) {
         <Link
           key={href}
           href={href}
-          aria-current={path === href ? "page" : undefined}
+          aria-current={path === href || path.startsWith(`${href}/`) ? "page" : undefined}
           className="flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted hover:text-ink aria-[current=page]:bg-panel aria-[current=page]:text-ink"
         >
           {name}

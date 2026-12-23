@@ -4,13 +4,13 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
 import { writeList } from "@/app/actions";
 import { CardViewer } from "@/components/card-viewer";
+import { type ListFormatInfo as Format, saveListText } from "@/components/list-text";
 import type { LocationOption } from "@/components/location-select";
 import { useAction } from "@/components/use-action";
 import type { CollectionRow, SORTS } from "@/core/collection";
 import type { FilterParams } from "@/core/filter-params";
 import { ManageEntry } from "./manage-entry";
 
-interface Format { game: string; id: string; name: string; extension: string | null }
 interface Props {
   rows: CollectionRow[];
   entries: number;
@@ -201,17 +201,7 @@ function Export({ formats, params, copyIds, none }: { formats: Format[]; params:
   function save(format: Format) {
     setDone(null);
     run(() => writeList({ game: format.game, format: format.id, ...(copyIds.length ? { copyIds } : { params }) }), async ({ text, written, skipped }) => {
-      if (format.extension) {
-        const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-        Object.assign(document.createElement("a"), { href: url, download: `cards.${format.extension}` }).click();
-        URL.revokeObjectURL(url);
-      } else {
-        try {
-          await navigator.clipboard.writeText(text);
-        } catch {
-          window.prompt("Copy this:", text); // browsers only allow clipboard access over HTTPS
-        }
-      }
+      await saveListText(text, "cards", format.extension);
       setDone(`${format.extension ? "Downloaded" : "Copied"} ${written} ${written === 1 ? "card" : "cards"}.${skipped ? ` Left out ${skipped} that can't go in a deck.` : ""}`);
     });
   }

@@ -1,0 +1,40 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+import { requireUser } from "@/core/auth";
+import { allIds } from "@/core/deck-rules";
+import { listSetNames } from "@/core/deck-search";
+import { getDeck, loadDeckCards } from "@/core/decks";
+import { db } from "@/db";
+import { getGame } from "@/games";
+import { DeckBuilder } from "./deck-builder";
+
+const load = cache(async (param: string) => {
+  const me = await requireUser();
+  const id = Number(param);
+  const deck = Number.isInteger(id) && id > 0 && id < 2 ** 31 ? await getDeck(db, me.id, id) : null;
+  return deck ? { me, deck } : notFound();
+});
+
+export async function generateMetadata({ params }: PageProps<"/decks/[id]">): Promise<Metadata> {
+  return { title: (await load((await params).id)).deck.name };
+}
+
+export default async function Deck({ params }: PageProps<"/decks/[id]">) {
+  const { me, deck } = await load((await params).id);
+  const game = getGame(deck.game);
+  const mine = deck.userId === me.id;
+  const [cards, sets] = await Promise.all([loadDeckCards(db, allIds(deck.doc)), mine ? listSetNames(db, deck.game) : []]);
+  return (
+    <DeckBuilder
+      key={deck.id}
+      deck={{ id: deck.id, version: deck.version, name: deck.name, notes: deck.notes, shared: deck.shared, doc: deck.doc }}
+      owner={mine ? null : deck.userName}
+      gameId={game.id}
+      game={game.deck}
+      lists={game.listFormats.map(({ id, name, extension }) => ({ game: game.id, id, name, extension }))}
+      initialCards={cards}
+      sets={sets}
+    />
+  );
+}

@@ -6,6 +6,7 @@ import { requireUser } from "@/core/auth";
 import * as collection from "@/core/collection";
 import { CONDITIONS } from "@/core/conditions";
 import { UserError } from "@/core/errors";
+import * as decks from "@/core/decks";
 import * as friends from "@/core/friends";
 import { type FilterParams, toFilter } from "@/core/filter-params";
 import * as lists from "@/core/lists";
@@ -44,8 +45,9 @@ const NewCopies = z.object({
 export const addCopies = async (input: z.infer<typeof NewCopies>) =>
   run(NewCopies, input, (me, v) => collection.addCopies(db, me, v));
 
+const ListText = z.string().max(500_000, "That list is too long.");
 export const readList = async (text: string) =>
-  run(z.string().max(500_000, "That list is too long."), text, (_, v) => lists.readList(db, v));
+  run(ListText, text, (_, v) => lists.readList(db, v));
 export const addMany = async (items: z.infer<typeof NewCopies>[]) =>
   run(z.array(NewCopies).min(1, "Choose at least one card.").max(1000), items, (me, v) => lists.addMany(db, me, v));
 
@@ -82,6 +84,23 @@ export const requestFriend = async (code: string) =>
 export const acceptFriend = async (id: number) => run(Id, id, (me, v) => friends.acceptFriend(db, me, v));
 export const removeFriend = async (id: number) => run(Id, id, (me, v) => friends.removeFriend(db, me, v));
 export const resetFriendCode = async () => run(z.undefined(), undefined, (me) => friends.resetFriendCode(db, me));
+
+const DeckIds = z.array(Id).max(400);
+export const createDeck = async (game: string) =>
+  run(z.string(), game, (me, v) => decks.createDeck(db, me, v, "New deck"));
+export const importDeck = async (text: string) =>
+  run(ListText, text, async (me, v) => {
+    const { game, format, zones, unknown } = await decks.readDeckList(db, v, null);
+    return { id: await decks.createDeck(db, me, game, "Imported deck", { format, pointCap: 0, zones, flags: {} }), unknown };
+  });
+export const deleteDeck = async (id: number) => run(Id, id, (me, v) => decks.deleteDeck(db, me, v));
+export const readDeckList = async (text: string, format: string) =>
+  run(z.object({ text: ListText, format: z.string() }), { text, format }, (_, v) => decks.readDeckList(db, v.text, v.format));
+export const cardsForFormat = async (game: string, ids: number[], format: string) =>
+  run(z.object({ game: z.string(), ids: DeckIds, format: z.string() }), { game, ids, format }, (_, v) => decks.cardsForFormat(db, v.game, v.ids, v.format));
+export const writeDeckList = async (game: string, format: string, zones: Record<string, number[]>) =>
+  run(z.object({ game: z.string(), format: z.string(), zones: z.record(z.string(), DeckIds) }), { game, format, zones },
+    (_, v) => decks.writeDeckList(db, v.game, v.format, v.zones));
 
 const LoanRequest = z.object({ copyIds: Ids, dueOn: z.iso.date().nullable() });
 export const requestLoan = async (input: z.infer<typeof LoanRequest>) =>

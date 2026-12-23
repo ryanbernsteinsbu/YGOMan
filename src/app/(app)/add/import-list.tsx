@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { addMany, readList } from "@/app/actions";
+import { ListInput } from "@/components/list-text";
 import { useAction } from "@/components/use-action";
 import type { Condition } from "@/core/conditions";
 import type { ListReading } from "@/core/lists";
@@ -29,24 +30,7 @@ export function ImportList({ locationId, condition }: { locationId: number | nul
   return (
     <details className="panel mt-6 p-4">
       <summary className="cursor-pointer font-medium">Add a whole deck from a YDK file or YDKE link</summary>
-      <form className="mt-3 grid gap-3" onSubmit={(e) => { e.preventDefault(); read(text); }}>
-        <label className="label">Choose a .ydk file
-          <input
-            type="file"
-            accept=".ydk,text/plain"
-            className="field"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = ""; // so the same file can be chosen again
-              if (file) { const content = await file.text(); setText(content); read(content); }
-            }}
-          />
-        </label>
-        <label className="label">Or paste a YDKE link or the file&apos;s text
-          <textarea className="field font-mono text-sm!" rows={3} required spellCheck={false} placeholder="ydke://…" value={text} onChange={(e) => setText(e.target.value)} />
-        </label>
-        <button className="btn justify-self-start" disabled={pending}>Read list</button>
-      </form>
+      <div className="mt-3"><ListInput text={text} onText={setText} pending={pending} submit="Read list" onRead={read} /></div>
       {error && <p role="alert" className="error mt-3">{error}</p>}
       <p role="status" className="mt-3 text-sm">{done}</p>
 
