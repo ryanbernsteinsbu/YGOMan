@@ -17,6 +17,8 @@ npm run dev                   # http://localhost:3000
 
 While developing, the sign-in page also offers test users, so you can try sharing and lending without Google. Production builds never include that.
 
+After pulling changes, run `npm run migrate` and `npm run import -- ygo` again.
+
 ## Google sign-in
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and set up the OAuth consent screen as **External**.

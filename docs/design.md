@@ -145,12 +145,22 @@ A format is a list of small rules, so a new format is a new combination and not 
 - One search box takes a name, a set code or a TCGplayer number. Enter picks the first result.
 - Location and condition stay set between cards.
 - Everything just added is listed with an undo.
+- A YDK file or YDKE link adds a whole deck. Those formats hold passcodes only, so each card starts on its cheapest printing and can be changed before adding.
 
 The future scanner only has to produce the same search results to fit in.
 
 `CardSearch` and `CardViewer` in `src/components/` are shared: the screen using them decides what picking a card does and which actions the viewer shows. The deckbuilder should use both.
 
 Note for the future model: artwork identifies the *card*, but not which *printing* it is, since reprints often share art. The scanner will also need the set code, or a tap to choose.
+
+## Collection table
+
+- One row per card, printing, edition, condition, owner and place, with a quantity.
+- Sorting, filtering and paging happen in the database, and the filters live in the page address, so a view can be bookmarked.
+- The selected rows, or everything the filters match, can be saved as YDK or copied as YDKE.
+- `free` is how many copies can really move: not lent, promised, or already asked for.
+
+Deck list formats belong to the game module (`listFormats`, `zoneOf`), so Magic can bring its own. The deckbuilder should use the same ones.
 
 ## Stack
 
