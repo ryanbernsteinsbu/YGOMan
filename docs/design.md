@@ -13,7 +13,6 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 - Any Magic code. The design only has to leave room for it.
 - Non-English cards.
 - Master Duel.
-- CSV import. Nobody has an existing list.
 - Comparing a deck with the collection. Cubes have this already. See "Deck availability".
 
 ## Main ideas
@@ -166,7 +165,7 @@ See `GameModule` in `src/games/types.ts`. Everything the deckbuilder shows comes
 - One search box takes a name, a set code or a TCGplayer number. Enter picks the first result.
 - Location and condition stay set between cards.
 - Everything just added is listed with an undo.
-- A YDK file or YDKE link adds a whole deck. Those formats hold passcodes only, so each card starts on its cheapest printing and can be changed before adding.
+- A YDK file, YDKE link or CSV (`passcode,"name",type,copies`) adds a whole list. None of them names a printing, so each card starts on its cheapest printing and can be changed before adding.
 
 The future scanner only has to produce the same search results to fit in.
 
@@ -209,4 +208,4 @@ src/app/          pages and API
 6. Cubes and live drafts
 7. Deployment to the cloud server
 
-Later: deck availability, scanner, Magic, CSV, shopping lists, wishlists and trades, collection value.
+Later: deck availability, scanner, Magic, shopping lists, wishlists and trades, collection value.

@@ -5,6 +5,7 @@ import { requireUser } from "@/core/auth";
 import { listCollection, listLocations, listVisibleLocations, PAGE_SIZE } from "@/core/collection";
 import { type FilterParams, toFilter } from "@/core/filter-params";
 import { listFriends } from "@/core/friends";
+import { exportFormats } from "@/core/lists";
 import { db } from "@/db";
 import { games } from "@/games";
 import { CollectionTable } from "./collection-table";
@@ -39,7 +40,7 @@ export default async function Collection({ searchParams }: PageProps<"/collectio
         friends={friends}
         myLocations={myLocations}
         locations={locations}
-        formats={games.flatMap((g) => g.listFormats.map(({ id, name, extension }) => ({ game: g.id, id, name, extension })))}
+        formats={games.flatMap(exportFormats)}
       />
       <Pages page={filter.page ?? 1} pages={Math.ceil(entries / PAGE_SIZE)} label="Pages" href={(n) => ({ pathname: "/collection", query: { ...params, page: n } })} />
     </>

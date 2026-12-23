@@ -21,7 +21,7 @@ export function NewDeck({ games, kind = "deck" }: { games: { id: string; name: s
         ))}
       </div>
       <details className="panel p-4">
-        <summary className="cursor-pointer font-medium">Import a {kind} from a YDK file or YDKE link</summary>
+        <summary className="cursor-pointer font-medium">Import a {kind} from a YDK or CSV file, or a YDKE link</summary>
         <div className="mt-3">
           <ListInput text={text} onText={setText} pending={pending} submit={`Import ${kind}`} onRead={(list) => run(() => importDeck(list, kind), ({ id, unknown }) => {
             if (unknown.length) window.alert(`These cards weren't found, so they were left out: ${unknown.join(", ")}`);

@@ -5,6 +5,7 @@ import { cache } from "react";
 import { currentUser } from "@/core/auth";
 import { getDraft } from "@/core/drafts";
 import { listFriends } from "@/core/friends";
+import { exportFormats } from "@/core/lists";
 import { db } from "@/db";
 import { getGame } from "@/games";
 import { DraftRoom } from "./draft-room";
@@ -24,7 +25,7 @@ export default async function Draft({ params }: PageProps<"/draft/[token]">) {
   return (
     <main className="px-4 py-5">
       <Link className="mb-4 inline-block text-sm font-semibold" href={me ? "/cubes" : "/"}>{me ? "Back to cubes" : "Card collection"}</Link>
-      <DraftRoom token={token} game={game.deck} lists={game.listFormats.map(({ id, name, extension }) => ({ game: game.id, id, name, extension }))} friends={friends} signedIn={Boolean(me)} />
+      <DraftRoom token={token} game={game.deck} lists={exportFormats(game)} friends={friends} signedIn={Boolean(me)} />
     </main>
   );
 }

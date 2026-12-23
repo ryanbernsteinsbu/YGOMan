@@ -100,7 +100,8 @@ export interface ListFormat {
   extension: string | null;
   /** Returns null if the text isn't in this format. */
   parse(text: string): CardList | null;
-  write(list: CardList): string;
+  /** Left out for formats that can only be read. */
+  write?(list: CardList): string;
 }
 
 /**

@@ -5,6 +5,7 @@ import { requireUser } from "@/core/auth";
 import { allIds, settingsFor } from "@/core/deck-rules";
 import { listSetNames, listTagCombos } from "@/core/deck-search";
 import { getDeck, loadDeckCards } from "@/core/decks";
+import { exportFormats } from "@/core/lists";
 import { db } from "@/db";
 import { getGame } from "@/games";
 import { CubeActions } from "./cube-actions";
@@ -33,7 +34,7 @@ export default async function Deck({ params }: PageProps<"/decks/[id]">) {
       viewing={mine ? null : `${deck.userName}'s ${deck.kind === "cube" ? "cube" : "deck"}. You can look, but not change it.`}
       gameId={game.id}
       game={settingsFor(deck.kind, game.deck, deck.doc)}
-      lists={game.listFormats.map(({ id, name, extension }) => ({ game: game.id, id, name, extension }))}
+      lists={exportFormats(game)}
       initialCards={cards}
       sets={sets}
       combos={combos}

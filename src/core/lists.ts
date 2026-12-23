@@ -2,11 +2,15 @@ import { and, arrayOverlaps, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db";
 import { card, printing } from "@/db/schema";
 import { games, getGame } from "@/games";
-import type { CardList } from "@/games/types";
+import type { CardList, GameModule } from "@/games/types";
 import { addCopies, type CollectionFilter, countCards } from "./collection";
 import { isCurrent } from "./cards";
 import { cheapest, finishesOf } from "./conditions";
 import { UserError } from "./errors";
+
+/** The formats a list can be saved in, as the browser needs them. */
+export const exportFormats = (game: GameModule) =>
+  game.listFormats.filter((f) => f.write).map(({ id, name, extension }) => ({ game: game.id, id, name, extension }));
 
 /** Recognises a deck list in any format any game knows. */
 export function parseList(text: string) {
@@ -19,7 +23,7 @@ export function parseList(text: string) {
     }
   }
   const names = games.flatMap((g) => g.listFormats.map((f) => f.name));
-  throw new UserError(`That isn't a list this app can read. It knows ${names.join(" and ")}.`);
+  throw new UserError(`That isn't a list this app can read. It knows ${names.join(", ")}.`);
 }
 
 export const cardsByListId = (db: Db, game: string, listIds: string[]) =>
@@ -71,7 +75,7 @@ export const addMany = (db: Db, userId: string, items: Parameters<typeof addCopi
 export async function writeList(db: Db, viewerId: string, filter: CollectionFilter, gameId: string, formatId: string) {
   const game = getGame(gameId);
   const format = game.listFormats.find((f) => f.id === formatId);
-  if (!format) throw new UserError("That format doesn't exist.");
+  if (!format?.write) throw new UserError("That format doesn't exist.");
   const list: CardList = {};
   let written = 0;
   let skipped = 0;

@@ -4,7 +4,7 @@ import { loadCatalog } from "./catalog";
 import { deck, monsterPart } from "./deck";
 import { suggestFlags } from "./flags";
 import { icons, levelName } from "./icons";
-import { ydk, ydke } from "./lists";
+import { csv, ydk, ydke } from "./lists";
 
 const Attributes = z.object({
   type: z.string(),
@@ -52,7 +52,7 @@ export const ygo = defineGame<YgoAttributes>({
       icons: icons(a),
     };
   },
-  listFormats: [ydk, ydke],
+  listFormats: [ydk, ydke, csv],
   deck,
   suggestFlags,
   groupOf: (a) => (a.kind === "Other" ? null : { group: a.kind, part: a.kind === "Monster" ? monsterPart(a.frame) : a.race }),

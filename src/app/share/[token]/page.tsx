@@ -6,6 +6,7 @@ import { DeckBuilder } from "@/app/(app)/decks/[id]/deck-builder";
 import { currentUser } from "@/core/auth";
 import { allIds, settingsFor } from "@/core/deck-rules";
 import { getSharedDeck, loadDeckCards } from "@/core/decks";
+import { exportFormats } from "@/core/lists";
 import { db } from "@/db";
 import { getGame } from "@/games";
 import { ShareActions } from "./share-actions";
@@ -33,7 +34,7 @@ export default async function SharedDeck({ params }: PageProps<"/share/[token]">
         viewing="A shared copy. Changes to the original don't show here."
         gameId={game.id}
         game={settingsFor(kind, game.deck, doc)}
-        lists={me ? game.listFormats.map(({ id, name, extension }) => ({ game: game.id, id, name, extension })) : []}
+        lists={me ? exportFormats(game) : []}
         initialCards={cards}
         sets={[]}
         combos={{}}

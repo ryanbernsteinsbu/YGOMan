@@ -5,7 +5,7 @@ import { ygo } from "@/games/ygo";
 import { buildCatalog, type YgoproCard } from "@/games/ygo/catalog";
 import { parseGoatList } from "@/games/ygo/formats";
 import { PICTURES } from "@/games/ygo/icons";
-import { ydk, ydke } from "@/games/ygo/lists";
+import { csv, ydk, ydke } from "@/games/ygo/lists";
 import type { TcgProduct } from "@/games/tcgplayer";
 
 const card = (id: number, name: string, codes: string[] = [], more: Partial<YgoproCard> = {}): YgoproCard => ({
@@ -75,6 +75,15 @@ test("YDKE links are read and written", () => {
   const big = { main: ["501000007", "101201056"], extra: ["1"], side: [] };
   expect(ydke.parse(ydke.write(big))).toEqual(big);
   expect(ydke.parse("https://example.com")).toBeNull();
+});
+
+test("cube lists are read from CSV", () => {
+  const rows = `91231901,"""A"" Cell, Recombination",Quick-Play Spell,1\n652362,"Alien Ammonite",Tuner Effect Monster,3\r\n00018318,Plain,Trap,2\n`;
+  const want = { main: ["91231901", "652362", "652362", "652362", "18318", "18318"] };
+  expect(csv.parse(rows)).toEqual(want);
+  expect(csv.parse(`\uFEFFid,name,type,quantity\n${rows}`)).toEqual(want);
+  expect(csv.parse(`${rows}not a card\n`)).toBeNull(); // rather nothing than a list with holes
+  for (const text of ["", "id,name,type,quantity", "#main\n1\n", "ydke://ryPeAA==!!!", "1,a,b,100000000"]) expect(csv.parse(text)).toBeNull();
 });
 
 test("cards know their deck zone, their other passcodes and a clean type", () => {

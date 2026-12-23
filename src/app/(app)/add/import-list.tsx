@@ -29,7 +29,7 @@ export function ImportList({ locationId, condition }: { locationId: number | nul
 
   return (
     <details className="panel mt-6 p-4">
-      <summary className="cursor-pointer font-medium">Add a whole deck from a YDK file or YDKE link</summary>
+      <summary className="cursor-pointer font-medium">Add a whole list from a YDK or CSV file, or a YDKE link</summary>
       <div className="mt-3"><ListInput text={text} onText={setText} pending={pending} submit="Read list" onRead={read} /></div>
       {error && <p role="alert" className="error mt-3">{error}</p>}
       <p role="status" className="mt-3 text-sm">{done}</p>

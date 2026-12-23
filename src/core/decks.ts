@@ -182,7 +182,7 @@ async function findByListId(db: Db, game: string, listIds: string[]) {
 
 export async function writeDeckList(db: Db, gameId: string, formatId: string, zones: Record<string, number[]>) {
   const format = getGame(gameId).listFormats.find((f) => f.id === formatId);
-  if (!format) throw new UserError("That format doesn't exist.");
+  if (!format?.write) throw new UserError("That format doesn't exist.");
   const ids = [...new Set(Object.values(zones).flat())];
   const rows = ids.length ? await db.select({ id: card.id, listIds: card.listIds }).from(card).where(inArray(card.id, ids)) : [];
   const listId = new Map(rows.map((r) => [r.id, r.listIds[0]]));

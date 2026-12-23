@@ -23,10 +23,10 @@ export function ListInput({ text, onText, pending, submit, onRead }: {
 }) {
   return (
     <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); onRead(text); }}>
-      <label className="label">Choose a .ydk file
+      <label className="label">Choose a .ydk or .csv file
         <input
           type="file"
-          accept=".ydk,text/plain"
+          accept=".ydk,.csv,text/plain"
           className="field w-full"
           onChange={async (e) => {
             const file = e.target.files?.[0];
