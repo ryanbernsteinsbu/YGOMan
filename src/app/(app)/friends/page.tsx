@@ -1,8 +1,9 @@
-import { Check, Library, RefreshCw, UserMinus, X } from "lucide-react";
+import { Check, Library, RefreshCw, Swords, UserMinus, X } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { acceptFriend, removeFriend, resetFriendCode } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
+import { Refresh } from "@/components/refresh";
 import { requireUser } from "@/core/auth";
 import { getFriendCode, listFriends } from "@/core/friends";
 import { db } from "@/db";
@@ -16,6 +17,7 @@ export default async function Friends() {
   return (
     <>
       <h1>Friends</h1>
+      <Refresh seconds={10} />
       <div className="mt-5 grid gap-4 md:grid-cols-2">
         <section className="panel p-5">
           <h2 className="font-semibold">Your friend code</h2>
@@ -41,7 +43,8 @@ export default async function Friends() {
         ? (
           <People title="Your friends" people={friends} actions={(id, name, userId) => (
             <>
-              <Link className="btn" href={`/collection?owner=${userId}`}><Library />See cards</Link>
+              <Link className="btn-main" href={`/duel?friend=${userId}`}><Swords />Duel</Link>
+              <Link className="btn" href={`/friends/${userId}`}><Library />See cards</Link>
               <ActionButton action={removeFriend.bind(null, id)} confirm={`Remove ${name}? You won't see each other's cards. Loans already agreed stay on record.`}><UserMinus />Remove</ActionButton>
             </>
           )} />
@@ -56,7 +59,7 @@ export default async function Friends() {
 
 function People({ title, people, actions }: {
   title: string;
-  people: { friendshipId: number; id: string; name: string }[];
+  people: { friendshipId: number; id: string; name: string; accepted: boolean; online: boolean }[];
   actions: (friendshipId: number, name: string, userId: string) => React.ReactNode;
 }) {
   return (
@@ -65,8 +68,8 @@ function People({ title, people, actions }: {
       <ul className="panel mt-2 divide-y divide-line">
         {people.map((p) => (
           <li key={p.friendshipId} className="flex flex-wrap items-center justify-between gap-3 p-3">
-            <span className="font-medium">{p.name}</span>
-            <span className="flex gap-2">{actions(p.friendshipId, p.name, p.id)}</span>
+            <span className="flex items-center gap-2 font-medium">{p.name}{p.accepted && <span className="flex items-center gap-1.5 text-sm font-normal text-muted"><span aria-hidden className={`size-2.5 rounded-full ${p.online ? "bg-[#1f9d4c]" : "border border-muted"}`} />{p.online ? "Online" : "Offline"}</span>}</span>
+            <span className="flex flex-wrap gap-2">{actions(p.friendshipId, p.name, p.id)}</span>
           </li>
         ))}
       </ul>

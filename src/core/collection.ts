@@ -131,6 +131,23 @@ export const listVisibleLocations = (db: Db, viewerId: string) =>
     .from(locationPath).innerJoin(user, eq(user.id, locationPath.userId))
     .where(placeVisibleTo(db, viewerId)).orderBy(asc(user.name), asc(locationPath.path));
 
+/** The places where a friend keeps their cards, with what the viewer may see of them. Like the table's filter, a place includes everything inside it. */
+export async function cardsByLocation(db: Db, viewerId: string, ownerId: string) {
+  const [piles, places] = await Promise.all([
+    db.select({ locationId: copy.locationId, cardId: card.id, count: count() }).from(copy)
+      .innerJoin(printing, eq(printing.id, copy.printingId)).innerJoin(card, eq(card.id, printing.cardId))
+      .where(and(visibleTo(db, viewerId), eq(copy.ownerId, ownerId)))
+      .groupBy(copy.locationId, card.id).orderBy(asc(card.name)),
+    db.select({ id: locationPath.id, path: locationPath.path, ancestors: locationPath.ancestors }).from(locationPath)
+      .where(and(placeVisibleTo(db, viewerId), eq(locationPath.userId, ownerId))).orderBy(asc(locationPath.path)),
+  ]);
+  const within = new Map(places.map((p) => [p.id, p.ancestors]));
+  return [...places, { id: null, path: null }].flatMap(({ id, path }) => {
+    const inside = piles.filter((p) => (id === null ? p.locationId === null : p.locationId !== null && within.get(p.locationId)?.includes(id)));
+    return inside.length ? [{ id, path, cards: inside.reduce((n, p) => n + p.count, 0), cardIds: [...new Set(inside.map((p) => p.cardId))].slice(0, 3) }] : [];
+  });
+}
+
 /** How many of each card a filter matches, over all its pages. */
 export async function countCards(db: Db, viewerId: string, filter: CollectionFilter) {
   const { rows } = await listCollection(db, viewerId, { ...filter, page: 1 }, 1_000_000);

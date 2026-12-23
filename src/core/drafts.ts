@@ -11,7 +11,7 @@ import {
 } from "./draft-rules";
 import { answerEvent, eventOptions, eventStep, type EventWorld, expireEvent, needsEvents, runEvents, seeEvent } from "./draft-events";
 import { UserError } from "./errors";
-import { friendIds } from "./friends";
+import { friendIds, markOnline } from "./friends";
 
 type Row = typeof draft.$inferSelect;
 export interface Viewer { userId: string | null; name: string | null; guestId: string | null }
@@ -210,6 +210,7 @@ export async function pollDraft(db: Db, viewer: Viewer, token: string, known: st
   if (me && now - (head.seen[me] ?? 0) >= SEEN_EVERY_MS) {
     head.seen[me] = now;
     await db.update(draft).set({ seen: sql`${draft.seen} || ${JSON.stringify({ [me]: now })}::jsonb` }).where(eq(draft.token, token));
+    await markOnline(db, me); // does nothing for guests
   }
   const online = new Set(head.players.filter((p) => now - (head.seen[p.id] ?? 0) < AWAY_MS).map((p) => p.id));
   const key = `${head.version}.${head.players.map((p) => Number(online.has(p.id))).join("")}`;

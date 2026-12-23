@@ -29,6 +29,8 @@ export const user = pgTable("user", {
   emailVerified: boolean().notNull().default(false),
   image: text(),
   friendCode: text().notNull().unique().$defaultFn(newFriendCode),
+  /** When the app was last open. Only friends learn whether that is now. */
+  lastSeen: timestamp({ withTimezone: true }),
   createdAt: now(),
   updatedAt: now(),
 });

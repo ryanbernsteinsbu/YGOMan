@@ -5,13 +5,13 @@ import { ThemeButton } from "@/components/theme-button";
 import { requireUser } from "@/core/auth";
 import { listInvites } from "@/core/drafts";
 import { listDuelInvites } from "@/core/duels";
-import { listFriends } from "@/core/friends";
+import { listFriends, markOnline } from "@/core/friends";
 import { countLoanRequests } from "@/core/loans";
 import { db } from "@/db";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const me = await requireUser();
-  const [{ incoming }, requests, drafts, duels] = await Promise.all([listFriends(db, me.id), countLoanRequests(db, me.id), listInvites(db, me.id), listDuelInvites(db, me.id)]);
+  const [{ incoming }, requests, drafts, duels] = await Promise.all([listFriends(db, me.id), countLoanRequests(db, me.id), listInvites(db, me.id), listDuelInvites(db, me.id), markOnline(db, me.id)]);
   return (
     // Pages that mark something data-wide, like the deckbuilder, use the whole window.
     <div className="group/page">

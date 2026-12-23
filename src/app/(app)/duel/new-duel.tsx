@@ -9,12 +9,12 @@ import { useAction } from "@/components/use-action";
 /** `format` is what the deck was built for. Drafted decks have none. */
 interface DeckOption { id: number; game: string; format: string | null; name: string }
 
-export function NewDuel({ decks, formats, friends, preferred }: { decks: DeckOption[]; formats: Record<string, { id: string; name: string }[]>; friends: { id: string; name: string }[]; preferred: number | null }) {
+export function NewDuel({ decks, formats, friends, preferred, opponent }: { decks: DeckOption[]; formats: Record<string, { id: string; name: string }[]>; friends: { id: string; name: string; online: boolean }[]; preferred: number | null; opponent: string | null }) {
   const router = useRouter();
   const { run, pending, error } = useAction();
   const [deck, setDeck] = useState((decks.find((d) => d.id === preferred) ?? decks[0]).id);
   const [against, setAgainst] = useState<number | null>(null);
-  const [friend, setFriend] = useState<string | null>(null);
+  const [friend, setFriend] = useState(opponent);
   const chosen = decks.find((d) => d.id === deck)!;
   const { game } = chosen;
   /** undefined follows the deck, and null is no banlist. */
@@ -50,10 +50,10 @@ export function NewDuel({ decks, formats, friends, preferred }: { decks: DeckOpt
           <label className="label">Invite
             <select className="field w-full" value={friend ?? ""} onChange={(e) => setFriend(e.target.value || null)}>
               <option value="">Nobody yet, I&apos;ll send the link</option>
-              {friends.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              {friends.map((f) => <option key={f.id} value={f.id}>{f.name}{f.online && " · Online"}</option>)}
             </select>
           </label>
-          <button className="btn-main justify-self-start" disabled={pending} onClick={() => open(false)}><Swords />Open a duel</button>
+          <button className="btn-main justify-self-start" disabled={pending} onClick={() => open(false)}><Swords />{friend ? "Send the duel" : "Open a duel"}</button>
         </section>
       </div>
       {error && <p role="alert" className="error">{error}</p>}

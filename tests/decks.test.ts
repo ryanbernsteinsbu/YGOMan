@@ -7,7 +7,7 @@ import { listTagCombos, searchDeckCards } from "@/core/deck-search";
 import {
   cardsForFormat, copySharedDeck, createDeck, deleteDeck, getDeck, getSharedDeck, isCardShared, listDecks, readDeckList, saveDeck, shareDeck, startDeck, writeDeckList,
 } from "@/core/decks";
-import { acceptFriend, getFriendCode, listFriends, requestFriend } from "@/core/friends";
+import { acceptFriend, getFriendCode, listFriends, markOnline, requestFriend } from "@/core/friends";
 import { readList } from "@/core/lists";
 import { db } from "@/db";
 import { card, user } from "@/db/schema";
@@ -179,4 +179,20 @@ test("a new deck stays out of the lists until something is done with it", async 
   const c = (await getDeck(db, cat, cube))!;
   await saveDeck(db, cat, cube, c.version, { name: c.name, notes: "", shared: false, doc: { ...c.doc, zones: { ...c.doc.zones, main: [id101] } } });
   expect(await mine()).toEqual([cube, blankId, ...before]);
+});
+
+test("only friends learn who has the app open", async () => {
+  const [ann, bob] = [randomUUID(), randomUUID()];
+  for (const userId of [ann, bob]) await db.insert(user).values({ id: userId, name: "Someone", email: `${userId}@example.com` });
+  await requestFriend(db, bob, await getFriendCode(db, ann));
+  await markOnline(db, ann);
+  await markOnline(db, bob);
+  const asked = await listFriends(db, ann);
+  expect([asked.incoming[0].online, (await listFriends(db, bob)).outgoing[0].online]).toEqual([false, false]);
+  await acceptFriend(db, ann, asked.incoming[0].friendshipId);
+  expect((await listFriends(db, ann)).friends).toMatchObject([{ id: bob, online: true }]);
+  await db.update(user).set({ lastSeen: new Date(Date.now() - 60_000) }).where(eq(user.id, bob));
+  expect((await listFriends(db, ann)).friends[0].online).toBe(false);
+  await markOnline(db, bob);
+  expect((await listFriends(db, ann)).friends[0].online).toBe(true);
 });

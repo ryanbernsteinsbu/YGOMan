@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { deleteDeck } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
-import { CardImage } from "@/components/card-image";
 import { LocalTime } from "@/components/local-time";
+import { ThreeCards } from "@/components/three-cards";
 import { requireUser } from "@/core/auth";
 import { formatOf } from "@/core/deck-rules";
 import { listDecks } from "@/core/decks";
@@ -24,13 +24,10 @@ export default async function Decks() {
   const tile = (d: (typeof decks)[number]) => {
     const { deck } = getGame(d.game);
     const zones = deck.zones.map((z) => d.doc.zones[z.id] ?? []);
-    const [first, second, third] = new Set(zones.flat()); // so moving a card to the front of the deck changes the picture
     return (
       <li key={d.id} className="panel flex flex-col p-2.5 focus-within:border-accent hover:border-accent">
         <Link href={`/decks/${d.id}`}>
-          <span className="grid grid-cols-3 gap-1">
-            {[first, second, third].map((id, i) => (id ? <CardImage key={i} cardId={id} /> : <span key={i} className="aspect-[59/86] rounded-[4%] border border-dashed border-line" />))}
-          </span>
+          <ThreeCards ids={[...new Set(zones.flat())]} />
           <span className="mt-2 line-clamp-2 font-medium wrap-anywhere">{d.name}</span>
         </Link>
         <div className="mt-1 flex flex-1 justify-between gap-1">

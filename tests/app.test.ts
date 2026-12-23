@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getCard, searchCards } from "@/core/cards";
 import { saveCatalog } from "@/core/catalog";
 import {
-  addCopies, addLocation, type CollectionFilter, deleteCopies, deleteLocation, listCollection, listLocations, setLocationHidden,
+  addCopies, addLocation, cardsByLocation, type CollectionFilter, deleteCopies, deleteLocation, listCollection, listLocations, setLocationHidden,
   SORTS, updateCopies,
 } from "@/core/collection";
 import { acceptFriend, getFriendCode, listFriends, removeFriend, requestFriend, resetFriendCode } from "@/core/friends";
@@ -312,4 +312,22 @@ test("a card that is still out stays listed, however long the history gets", asy
   expect(await page(ann, "lending", 3)).toMatchObject({ total: 1, page: 1, rows: [{ id }] }); // that page is gone
   expect(await page(ann, "history", 1)).toMatchObject({ total: 60, pages: 3 });
   expect(await page(ann, "borrowing", 1)).toMatchObject({ total: 0, page: 1, rows: [] });
+});
+
+test("a friend's cards are listed by location, without what they hide", async () => {
+  const [ann, bob, cat] = await Promise.all(["Ann", "Bob", "Cat"].map(person));
+  await befriend(ann, bob);
+  const house = await addLocation(db, ann, "House", null);
+  const deck = await addLocation(db, ann, "Deck", house);
+  const safe = await addLocation(db, ann, "Safe", house);
+  await addLocation(db, ann, "Empty", null);
+  await setLocationHidden(db, ann, safe, true);
+  await give(ann, 2, deck);
+  await give(ann, 4, safe);
+  await give(ann, 1);
+  await addCopies(db, ann, { printingId: dull, finish: "Normal", condition: "Damaged", locationId: house, quantity: 1 });
+  const seen = async (viewer: string) => (await cardsByLocation(db, viewer, ann)).map((p) => [p.path, p.cards, p.cardIds.length]);
+  expect(await seen(bob)).toEqual([["House", 3, 1], ["House / Deck", 2, 1], [null, 1, 1]]);
+  expect((await listCollection(db, bob, { owner: ann, location: house })).cards).toBe(3); // what opening it shows
+  expect(await seen(cat)).toEqual([]);
 });

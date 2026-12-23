@@ -12,12 +12,20 @@ export const friendIds = (db: Db, userId: string) =>
   db.select({ id: otherId(userId).as("friend_id") }).from(friendship)
     .where(and(involves(userId), isNotNull(friendship.acceptedAt)));
 
+/** Browsers with the app in view ask for news every 10 seconds. */
+const ONLINE_SECONDS = 35;
+/** Remembers that someone has the app open. */
+export const markOnline = (db: Db, userId: string) =>
+  db.update(user).set({ lastSeen: sql`now()` }).where(and(eq(user.id, userId), sql`(${user.lastSeen} is null or ${user.lastSeen} < now() - interval '10 seconds')`));
+
 export async function listFriends(db: Db, userId: string) {
   const rows = await db.select({
     friendshipId: friendship.id,
     id: user.id,
     name: user.name,
     accepted: isNotNull(friendship.acceptedAt).mapWith(Boolean),
+    /** Only friends may know. */
+    online: sql<boolean>`${friendship.acceptedAt} is not null and coalesce(${user.lastSeen} > now() - make_interval(secs => ${ONLINE_SECONDS}), false)`,
     sentByMe: eq(friendship.requesterId, userId).mapWith(Boolean),
   }).from(friendship).innerJoin(user, eq(user.id, otherId(userId))).where(involves(userId)).orderBy(asc(user.name));
   return {

@@ -20,7 +20,7 @@ const STATUS = { waiting: "Waiting room", playing: "Playing", over: "Finished" }
 
 export default async function Duels({ searchParams }: PageProps<"/duel">) {
   const me = await requireUser();
-  const { deck, tab } = await searchParams;
+  const { deck, tab, friend } = await searchParams;
   const head = (
     <>
       <h1>Duel</h1>
@@ -45,7 +45,7 @@ export default async function Duels({ searchParams }: PageProps<"/duel">) {
         </ul>
       )}
       {playable.length
-        ? <NewDuel decks={playable} formats={Object.fromEntries(playable.map((d) => [d.game, getGame(d.game).deck.formats.map(({ id, name }) => ({ id, name }))]))} friends={friends.map(({ id, name }) => ({ id, name }))} preferred={Number(deck) || null} />
+        ? <NewDuel decks={playable} formats={Object.fromEntries(playable.map((d) => [d.game, getGame(d.game).deck.formats.map(({ id, name }) => ({ id, name }))]))} friends={friends.map(({ id, name, online }) => ({ id, name, online }))} preferred={Number(deck) || null} opponent={friends.find((f) => f.id === friend)?.id ?? null} />
         : <p className="panel mt-5 p-4">You need a deck with cards first. <Link className="link" href="/decks">Make or import one</Link>.</p>}
       {duels.length > 0 && (
         <section className="mt-8">
