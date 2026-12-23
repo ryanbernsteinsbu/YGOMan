@@ -1,12 +1,13 @@
 import { expect, test } from "vitest";
 import { games } from "@/games";
 import { buildCatalog, type YgoproCard } from "@/games/ygo/catalog";
+import { ydk, ydke } from "@/games/ygo/lists";
 import type { TcgProduct } from "@/games/tcgplayer";
 
 const card = (id: number, name: string, codes: string[] = [], more: Partial<YgoproCard> = {}): YgoproCard => ({
   id, name, humanReadableCardType: "Effect Monster", frameType: "effect", desc: "Text", race: "Dragon", attribute: "DARK",
   atk: -1, def: 0, level: 8, card_sets: codes.map((set_code) => ({ set_code })),
-  card_images: [{ image_url: "full", image_url_small: "small" }], ...more,
+  card_images: [{ id, image_url: "full", image_url_small: "small" }], ...more,
 });
 const product = (name: string, number: string, rarity = "Common"): TcgProduct =>
   ({ productId: 1, name, number, rarity, url: "", setName: "Set", prices: {} });
@@ -53,4 +54,32 @@ test("every registered game can describe the cards it produces", () => {
     stats: expect.arrayContaining([{ label: "ATK", value: "?" }, { label: "Level", value: "8" }]),
   });
   expect(new Set(games.map((g) => g.id)).size).toBe(games.length);
+});
+
+test("YDK files from other apps are read, and written back", () => {
+  const file = "#created by someone\r\n#main\r\n14558127\r\n00102380\r\n14558127\r\n#extra\r\n\r\n!side\r\n1";
+  const list = { main: ["14558127", "102380", "14558127"], extra: [], side: ["1"] };
+  expect(ydk.parse(file)).toEqual(list);
+  expect(ydk.parse(ydk.write(list))).toEqual(list);
+  expect(ydk.parse("14558127")).toBeNull();
+});
+
+test("YDKE links are read and written", () => {
+  // 14558127 is 0x00DE23AF, stored low byte first: AF 23 DE 00.
+  expect(ydke.write({ main: ["14558127"] })).toBe("ydke://ryPeAA==!!!");
+  expect(ydke.parse("  ydke://ryPeAA==!!ryPeAA==!\n")).toEqual({ main: ["14558127"], extra: [], side: ["14558127"] });
+  const big = { main: ["501000007", "101201056"], extra: ["1"], side: [] };
+  expect(ydke.parse(ydke.write(big))).toEqual(big);
+  expect(ydke.parse("https://example.com")).toBeNull();
+});
+
+test("cards know their deck zone, their other passcodes and a clean type", () => {
+  const [ygo] = games;
+  const make = (more: Partial<YgoproCard>) => buildCatalog([card(1, "X", [], more)], []).cards[0];
+  const zone = (frameType: string) => ygo.zoneOf(make({ frameType }).attributes);
+  expect(["effect", "ritual_pendulum", "spell", "link", "fusion_pendulum", "token", "skill"].map(zone))
+    .toEqual(["main", "main", "main", "extra", "extra", null, null]);
+  expect(make({ card_images: [1, 2].map((id) => ({ id, image_url: "", image_url_small: "" })), misc_info: [{ beta_id: 900 }] }).listIds)
+    .toEqual(["1", "2", "900"]);
+  expect(ygo.describe(make({ attribute: null, race: "Normal", humanReadableCardType: "Normal Spell" }).attributes).typeLine).toBe("Normal Spell");
 });

@@ -21,6 +21,7 @@ export async function saveCatalog(db: Db, game: GameModule, catalog: Catalog<unk
         game: game.id,
         searchName: toSearchName(c.name),
         attributes: game.attributes.parse(c.attributes),
+        typeLine: game.describe(c.attributes).typeLine,
       }))).onConflictDoUpdate({
         target: [card.game, card.externalId],
         set: {
@@ -28,6 +29,8 @@ export async function saveCatalog(db: Db, game: GameModule, catalog: Catalog<unk
           searchName: excluded("search_name"),
           copyKey: excluded("copy_key"),
           attributes: excluded("attributes"),
+          typeLine: excluded("type_line"),
+          listIds: excluded("list_ids"),
           imageUrl: excluded("image_url"),
           thumbUrl: excluded("thumb_url"),
         },

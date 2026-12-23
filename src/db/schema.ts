@@ -89,9 +89,13 @@ export const card = pgTable("card", {
   /** Cards with the same key share one copy limit in a deck. */
   copyKey: text().notNull(),
   attributes: jsonb().$type<unknown>().notNull(),
+  /** The module's one-line type, stored so tables can sort and filter on it. */
+  typeLine: text().notNull().default(""),
+  /** Every id this card has in deck lists, preferred one first. */
+  listIds: text().array().notNull().default([]),
   imageUrl: text(),
   thumbUrl: text(),
-}, (t) => [unique().on(t.game, t.externalId)]);
+}, (t) => [unique().on(t.game, t.externalId), index().using("gin", t.listIds)]);
 
 export const printing = pgTable("printing", {
   id: serial().primaryKey(),

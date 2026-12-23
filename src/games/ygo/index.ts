@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineGame } from "../types";
 import { loadCatalog } from "./catalog";
+import { ydk, ydke } from "./lists";
 
 const Attributes = z.object({
   type: z.string(),
@@ -18,6 +19,7 @@ const Attributes = z.object({
 });
 export type YgoAttributes = z.infer<typeof Attributes>;
 
+const EXTRA_DECK = /^(fusion|synchro|xyz|link)/;
 const points = (n: number | null) => (n === -1 ? "?" : n);
 
 export const ygo = defineGame<YgoAttributes>({
@@ -38,9 +40,11 @@ export const ygo = defineGame<YgoAttributes>({
       ["Archetype", a.archetype],
     ];
     return {
-      typeLine: `${a.race} ${a.type}`,
+      typeLine: isMonster ? `${a.race} ${a.type}` : a.type,
       stats: stats.flatMap(([label, value]) => (value === null ? [] : [{ label, value: String(value) }])),
       text: a.text,
     };
   },
+  listFormats: [ydk, ydke],
+  zoneOf: (a) => (a.frame === "token" || a.frame === "skill" ? null : EXTRA_DECK.test(a.frame) ? "extra" : "main"),
 });

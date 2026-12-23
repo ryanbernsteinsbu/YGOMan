@@ -22,8 +22,8 @@ const Cards = z.object({
     linkval: z.number().nullish(),
     linkmarkers: z.array(z.string()).nullish(),
     card_sets: z.array(z.object({ set_code: z.string() })).nullish(),
-    card_images: z.array(z.object({ image_url: z.string(), image_url_small: z.string() })),
-    misc_info: z.array(z.object({ treated_as: z.string().optional() })).optional(),
+    card_images: z.array(z.object({ id: z.number(), image_url: z.string(), image_url_small: z.string() })),
+    misc_info: z.array(z.object({ treated_as: z.string().optional(), beta_id: z.number().optional() })).optional(),
   })),
 });
 export type YgoproCard = z.infer<typeof Cards>["data"][number];
@@ -90,6 +90,8 @@ const toCard = (c: YgoproCard) => ({
   externalId: String(c.id),
   name: c.name,
   copyKey: c.misc_info?.[0]?.treated_as || c.name,
+  // Alternate art and pre-release cards have passcodes of their own.
+  listIds: [...new Set([c.id, ...c.card_images.map((i) => i.id), ...(c.misc_info ?? []).flatMap((m) => m.beta_id ?? [])])].map(String),
   imageUrl: c.card_images[0]?.image_url ?? null,
   thumbUrl: c.card_images[0]?.image_url_small ?? null,
   attributes: {
