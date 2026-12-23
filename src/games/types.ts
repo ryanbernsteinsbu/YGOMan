@@ -151,6 +151,8 @@ export interface DuelBoard {
   drawsFirst?: boolean;
   /** Which attribute, with which value, marks the cards that only exist in play. */
   tokens: { field: string; value: string };
+  /** Cards are related when they share a value of this trait. `field` is the attribute that lists the values. */
+  related: { trait: string; field: string };
 }
 
 /**
@@ -162,6 +164,8 @@ export interface GameModule<Attrs = unknown> {
   name: string;
   attributes: ZodType<Attrs>;
   loadCatalog(cacheDir: string): Promise<Catalog<Attrs>>;
+  /** Decks people played lately, each as the list ids of its cards. Shows which cards are played together. */
+  loadDecks?(cacheDir: string): Promise<string[][]>;
   describe(attributes: Attrs): CardFacts;
   listFormats: ListFormat[];
   /** Where a card goes in a list, or null if it can't be in one. */

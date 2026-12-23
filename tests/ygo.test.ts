@@ -7,6 +7,7 @@ import { parseLimits } from "@/games/ygo/formats";
 import { PICTURES } from "@/games/ygo/icons";
 import { csv, ydk, ydke } from "@/games/ygo/lists";
 import type { TcgProduct } from "@/games/tcgplayer";
+import { newDecks } from "@/games/ygo/popular";
 
 const card = (id: number, name: string, codes: string[] = [], more: Partial<YgoproCard> = {}): YgoproCard => ({
   id, name, humanReadableCardType: "Effect Monster", frameType: "effect", desc: "Text", race: "Dragon", attribute: "DARK", typeline: ["Dragon", "Effect"],
@@ -194,4 +195,18 @@ test("flags are guessed from the card text", () => {
   const guesses = [...source.matchAll(/^ {4}\["([^"]+)", /gm)].map((m) => m[1]);
   expect(guesses.length).toBeGreaterThan(10);
   expect(guesses.filter((g) => !ygo.deck.flags.some((group) => group.flags.includes(g)))).toEqual([]);
+});
+
+test("the deck list is read page by page, only as far as the first deck that is known", async () => {
+  const deck = (n: number) => ({ deckNum: String(n), main_deck: `["${n}","${n}","7"]`, extra_deck: null, deck_name: "x" });
+  const pages: Record<number, unknown> = { 0: [deck(9), deck(8)], 20: [deck(8), deck(7)], 40: [deck(6)], 60: [] };
+  const asked: number[] = [];
+  const page = async (offset: number) => { asked.push(offset); return pages[offset]; };
+  const all = await newDecks([], page);
+  expect(all.map((d) => d.n)).toEqual([9, 8, 7, 6]);
+  expect(all[0].cards).toEqual(["9", "7"]);
+  expect(asked.splice(0)).toEqual([0, 20, 40, 60]);
+  expect((await newDecks(all.slice(2), page, 3)).map((d) => d.n)).toEqual([9, 8, 7]);
+  expect(asked).toEqual([0, 20]);
+  await expect(newDecks([], async () => ({ error: "changed" }))).rejects.toThrow();
 });

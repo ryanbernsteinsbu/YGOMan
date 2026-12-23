@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowBigDown, ArrowBigUp, ArrowDownToLine, ArrowLeft, ArrowUpToLine, Ban, Clapperboard, Coins, Crosshair, Dices, Eye, EyeOff, Flag, FolderOpen, Gem, Gift, Hand, HeartCrack, Hourglass, Layers, Layers2, Link2,
+  ArrowBigDown, ArrowBigUp, ArrowDownToLine, ArrowLeft, ArrowUpToLine, Ban, Clapperboard, Coins, Crosshair, Dices, Eye, EyeOff, Flag, FolderOpen, Gem, Gift, Hand, HeartCrack, Hourglass, Layers, Layers2, Library, Link2,
   type LucideIcon, Move, Play, RotateCcw, Shield, Shuffle, Skull, SlidersHorizontal, Sparkles, SquareArrowDown, SquarePlus, StepForward, Sword, Swords, ThumbsUp, Trash2, Volume2, VolumeX, X, Zap,
 } from "lucide-react";
 import Link from "next/link";
@@ -10,6 +10,7 @@ import { CardFacts } from "@/app/(app)/decks/[id]/card-tile";
 import { CardImage } from "@/components/card-image";
 import { ThemeButton } from "@/components/theme-button";
 import { useStoredFlag } from "@/components/use-stored-flag";
+import type { DeckCard } from "@/core/deck-rules";
 import { type DuelMove, keyOf, other, type Pile, readKey, type Seat, type SeenCard, slotKeys, type TableView } from "@/core/duel-rules";
 import type { DuelBoard, DuelPlay } from "@/games/types";
 import type { Option } from "./duel-room";
@@ -19,7 +20,7 @@ import { Log, PlayerBox, Signal } from "./side-panel";
 import { Back, Declared, FieldCard, HandCard, placeOf, Riffle, SMALL, stack, Strike } from "./tiles";
 import type { Act, LiveDuel } from "./use-duel";
 import { useSounds } from "./use-sounds";
-import { PileWindow, Shown } from "./windows";
+import { PileWindow, RelatedWindow, Shown } from "./windows";
 
 /** While someone chooses a place or a card for something. */
 interface Picking { prompt: string; fits: (key: string, card: SeenCard | null) => boolean; run: (key: string, card: SeenCard | null) => void }
@@ -46,7 +47,9 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
   const plays = seats.length > 0;
   const first = seats[0] ?? 0;
   const over = table.winner !== null;
-  const [looked, setLooked] = useState<number | null>(null);
+  /** The card being read. One from the related cards may not be among the duel's own. */
+  const [looked, setLooked] = useState<DeckCard | null>(null);
+  const [related, setRelated] = useState<DeckCard | null>(null);
   const [pop, setPop] = useState<Pop | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
   /** When a click last chose a zone or card. A second click right after it means nothing. */
@@ -67,7 +70,7 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
   const [rolled, setRolled] = useState(!table.rolls || table.turn > 0);
   const sit = (seat: Seat) => { setMe(seat); setSeen(newest); };
   const send = (move: DuelMove, as: Seat = me) => act({ type: "move", as, move });
-  const look = (id: number | null) => { if (id !== null) setLooked(id); };
+  const look = (id: number | null) => { if (id !== null && cards[id]) setLooked(cards[id]); };
   const popup = (at: DOMRect, title: string, node: ReactNode) => setPop((old) => ({ n: (old?.n ?? 0) + 1, at, title, node }));
   const closePop = () => setPop(null);
   const menu = (at: DOMRect, title: string, groups: Group[], more?: ReactNode) => popup(at, title, <><Menu groups={groups} done={closePop} />{more}</>);
@@ -117,6 +120,17 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
     ];
   }
 
+  const relatedButton = (card: DeckCard) => card.zone !== null && <button className="btn mb-2 min-h-9!" onClick={() => { closePop(); setRelated(card); }}><Library />Related cards</button>;
+  /** On small screens there is no room beside the table, so a card is read in its menu. */
+  const read = (card: DeckCard | undefined, open = false) => card && (
+    <details className="mt-3 border-t border-line pt-2 lg:hidden" open={open}>
+      <summary className="cursor-pointer font-medium">Read this card</summary>
+      <CardImage cardId={card.id} size="full" className="mx-auto my-2 w-40" />
+      {relatedButton(card)}
+      <CardFacts card={card} format={view.format} />
+    </details>
+  );
+
   function cardMenu(at: DOMRect, card: SeenCard, key: string, index: number) {
     if (!plays || over || table.turn === 0) return;
     const facts = cardOf(card);
@@ -125,7 +139,7 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
     const inPlay = !pile && index === 0;
     const target: Item = { label: "Target", icon: Crosshair, run: () => void send({ do: "target", uid: card.uid }) };
     const title = facts?.name ?? "Face-down card";
-    if (!mine(card)) { menu(at, title, [{ items: [target] }], <Read card={facts} />); return; }
+    if (!mine(card)) { menu(at, title, [{ items: [target] }], read(facts)); return; }
 
     const turns = slot !== undefined && board.turns.includes(slot.kind);
     const pose = (label: string, icon: LucideIcon, how: { up?: boolean; turned?: boolean }, main = false): Item => ({ label, icon, main, run: () => void send({ do: "pose", uid: card.uid, ...how }, card.by) });
@@ -165,7 +179,7 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
       ...(inPlay ? [{ name: `Counters: ${card.counters}`, items: [{ label: "+1", run: count(1) }, { label: "−1", run: count(-1) }, { label: "+3", run: count(3) }, { label: "Clear", run: count(-card.counters) }] }] : []),
       ...(inPlay && facts?.group !== "Spell" ? [{ name: "Stats", items: [{ label: `Change ${board.stats.map((s) => s.name).join(" / ")}`, icon: SlidersHorizontal, run: () => popup(at, title,
         <StatsForm stats={board.stats} values={board.stats.map((s, i) => card.stats?.[i] ?? facts?.values[s.id] ?? null)} done={closePop} onSave={(stats) => void send({ do: "stats", uid: card.uid, stats: stats.map((n, i) => (n === (facts?.values[board.stats[i].id] ?? null) ? null : n)) }, card.by)} />) }] }] : []),
-    ], <Read card={facts} />);
+    ], read(facts));
   }
 
   function pileMenu(at: DOMRect, seat: Seat, pile: Pile) {
@@ -319,7 +333,6 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
   const opened = windowKey ? readKey(windowKey) : null;
   const inWindow = !windowKey ? [] : opened!.pile ? zone(windowKey).cards : zone(windowKey).cards.slice(1);
   const closeWindow = () => { if (deckKey) void send({ do: "unlook", shuffle: shuffleAfter }, readKey(deckKey).seat!); else setOpen(null); };
-  const facts = looked === null ? undefined : cards[looked];
   const tool = "btn min-h-9! px-2.5!";
 
   return (
@@ -329,10 +342,10 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
       <h1 className="sr-only">Duel</h1>
       <aside className="flex min-h-0 flex-col gap-2 max-lg:order-1" aria-label="Card">
         <div className="flex items-center justify-between"><Link className="btn min-h-9!" href={playback ? "/duel?tab=history" : "/duel"}><ArrowLeft />{playback ? "History" : "Duels"}</Link>
-          <p className="flex items-center gap-1 text-sm tabular-nums lg:hidden">{!table.alone && <><Signal thinking={table.thinking[them]} ok={okOf(them)} />{names[them]} <b>{table.life[them]}</b> · </>}<Signal thinking={table.thinking[me]} ok={okOf(me)} />{names[me]} <b>{table.life[me]}</b></p>
+          <p className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 text-sm tabular-nums wrap-anywhere lg:hidden">{!table.alone && <><Signal thinking={table.thinking[them]} ok={okOf(them)} />{names[them]} <b>{table.life[them]}</b> · </>}<Signal thinking={table.thinking[me]} ok={okOf(me)} />{names[me]} <b>{table.life[me]}</b></p>
           <span className="flex gap-1"><button className="btn px-2.5!" title={muted ? "Turn sounds on" : "Turn sounds off"} aria-label="Sounds" aria-pressed={!muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button><ThemeButton /></span></div>
         <div className="panel min-h-0 flex-1 overflow-y-auto p-2.5 text-sm max-lg:hidden">
-          {facts ? <><CardImage cardId={facts.id} size="full" className="mx-auto mb-2 w-full max-w-52" /><CardFacts card={facts} format={null} /></> : <p className="text-muted">Point at a card to read it.{plays && " Click it to play or move it, or drag it where it should go."}</p>}
+          {looked ? <><CardImage cardId={looked.id} size="full" className="mx-auto mb-2 w-full max-w-52" />{relatedButton(looked)}<CardFacts card={looked} format={view.format} /></> : <p className="text-muted">Point at a card to read it.{plays && " Click it to play or move it, or drag it where it should go."}</p>}
         </div>
       </aside>
 
@@ -417,6 +430,12 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
           )}
         </PileWindow>
       )}
+      {related && (
+        <RelatedWindow
+          key={related.id} card={related} format={view.format} onClose={() => setRelated(null)} onLook={setLooked}
+          onOpen={(e, card) => { setLooked(card); if (window.innerWidth < 1024) popup(e.currentTarget.getBoundingClientRect(), card.name, read(card, true)); }}
+        />
+      )}
       {table.shown && table.shown.n !== closedShow && !solo && !picking && (
         <Shown
           title={seats.includes(table.shown.by) ? "You are showing" : `${names[table.shown.by]} shows you`} ids={table.shown.ids} cards={cards} canPoint={ready && !seats.includes(table.shown.by)}
@@ -427,12 +446,3 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
     </main>
   );
 }
-
-/** On small screens there is no room beside the table, so a card is read in its menu. */
-const Read = ({ card }: { card: LiveDuel["cards"][number] | undefined }) => card && (
-  <details className="mt-3 border-t border-line pt-2 lg:hidden">
-    <summary className="cursor-pointer font-medium">Read this card</summary>
-    <CardImage cardId={card.id} size="full" className="mx-auto my-2 w-40" />
-    <CardFacts card={card} format={null} />
-  </details>
-);

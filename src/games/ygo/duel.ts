@@ -35,6 +35,7 @@ export const board: DuelBoard = {
     { id: "e2", name: "Extra Monster Zone 2", kind: "extra-monster", col: 4, row: 2, shared: true },
   ],
   tokens: { field: "frame", value: "token" },
+  related: { trait: "archetype", field: "archetypes" },
   classic: ["edison", "goat"],
   positions: ["Attack Position", "Defense Position"],
   turns: ["monster", "extra-monster"],

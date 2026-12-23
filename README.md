@@ -11,13 +11,13 @@ npm install
 cp .env.example .env.local    # then set BETTER_AUTH_SECRET
 npm run db                    # keep this running in its own terminal
 npm run migrate
-npm run import -- ygo         # first run takes about 6 minutes
+npm run import                # first run takes about 15 minutes
 npm run dev                   # http://localhost:3000
 ```
 
 While developing, the sign-in page also offers test users, so you can try sharing and lending without Google. Production builds never include that.
 
-After pulling changes, run `npm run migrate` and `npm run import -- ygo` again.
+After pulling changes, run `npm run migrate` and `npm run import` again.
 
 To put it online for your friends, follow [docs/deploy.md](docs/deploy.md). The copy on your computer keeps its own database.
 
@@ -36,7 +36,8 @@ To put it online for your friends, follow [docs/deploy.md](docs/deploy.md). The 
 |---|---|
 | `npm test` | Tests, against a throwaway Postgres |
 | `npm run typecheck` / `npm run lint` | Code checks |
-| `npm run import -- ygo` | Update cards, prices and banlists. Sources are asked at most once every 20 hours |
+| `npm run update` | Update everything: new cards, printings, prices, banlists and points, and recent tournament decks. Does your own database first and then the online one, if `.env.hosted` exists. Sources are asked at most once every 20 hours |
+| `npm run import` / `npm run import:hosted` | The same for only your own or only the online database |
 | `npx drizzle-kit generate` | Create a migration after changing `src/db/schema.ts` |
 
 ## Adding a game
@@ -48,4 +49,4 @@ Nothing else should need to change; a lint rule stops other code from importing 
 
 ## Data sources
 
-Card details, images, current banlists and Genesys points: [YGOPRODeck](https://ygoprodeck.com/api-guide/). The GOAT list and old card texts: [ProjectIgnis](https://github.com/ProjectIgnis). The Edison list: [Yugipedia](https://yugipedia.com/wiki/March_2010_Lists_(TCG)) and [edisonformat.com](https://www.edisonformat.com/functional-errata.html). Printings, codes and prices: TCGplayer, through [TCGCSV](https://tcgcsv.com/). Images are saved to `.data/images` the first time they are viewed. Icon credits are in [public/icons/ygo/CREDITS.md](public/icons/ygo/CREDITS.md).
+Card details, images, current banlists and Genesys points: [YGOPRODeck](https://ygoprodeck.com/api-guide/). The GOAT list and old card texts: [ProjectIgnis](https://github.com/ProjectIgnis). The Edison list: [Yugipedia](https://yugipedia.com/wiki/March_2010_Lists_(TCG)) and [edisonformat.com](https://www.edisonformat.com/functional-errata.html). Which cards are played together: tournament decks from [YGOPRODeck](https://ygoprodeck.com/deck-search/). Printings, codes and prices: TCGplayer, through [TCGCSV](https://tcgcsv.com/). Images are saved to `.data/images` the first time they are viewed. Icon credits are in [public/icons/ygo/CREDITS.md](public/icons/ygo/CREDITS.md).

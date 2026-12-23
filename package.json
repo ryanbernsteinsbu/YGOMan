@@ -14,6 +14,7 @@
     "db": "tsx scripts/dev-db.ts",
     "migrate": "drizzle-kit migrate",
     "import": "tsx scripts/import.ts",
+    "update": "npm run import; [ ! -f .env.hosted ] || npm run import:hosted",
     "import:hosted": "tsx --env-file=.env.hosted scripts/import.ts",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit"

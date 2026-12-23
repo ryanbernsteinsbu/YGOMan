@@ -34,18 +34,18 @@ export default async function Duels({ searchParams }: PageProps<"/duel">) {
   if (tab === "history") return <>{head}<History userId={me.id} /></>;
   const [decks, { friends }, duels, invites] = await Promise.all([listDecks(db, me.id), listFriends(db, me.id), listDuels(db, me.id), listDuelInvites(db, me.id)]);
   const playable = decks.filter((d) => d.kind !== "cube" && getGame(d.game).duel && cubeParts(d.doc, getGame(d.game).deck).main.length > 0)
-    .map((d) => ({ id: d.id, game: d.game, name: d.userId === me.id ? d.name : `${d.name} (${d.userName})` }));
+    .map((d) => ({ id: d.id, game: d.game, format: d.kind === "drafted" ? null : d.doc.format, name: d.userId === me.id ? d.name : `${d.name} (${d.userName})` }));
   return (
     <>
       {head}
-      <p className="mt-5 text-muted">Play full games with your decks. You move every card yourself, so nothing checks the rules.</p>
+      <p className="mt-5 text-muted">Play full games with your decks. You move every card yourself. Only the banlist is checked, and not the rules of the game.</p>
       {invites.length > 0 && (
         <ul className="panel mt-5 divide-y divide-line border-accent">
           {invites.map((i) => <li key={i.token} className="flex items-center justify-between gap-3 p-3"><span><b>{i.hostName}</b> wants to duel you.</span><Link className="btn-main" href={`/duel/${i.token}`}>Open</Link></li>)}
         </ul>
       )}
       {playable.length
-        ? <NewDuel decks={playable} friends={friends.map(({ id, name }) => ({ id, name }))} preferred={Number(deck) || null} />
+        ? <NewDuel decks={playable} formats={Object.fromEntries(playable.map((d) => [d.game, getGame(d.game).deck.formats.map(({ id, name }) => ({ id, name }))]))} friends={friends.map(({ id, name }) => ({ id, name }))} preferred={Number(deck) || null} />
         : <p className="panel mt-5 p-4">You need a deck with cards first. <Link className="link" href="/decks">Make or import one</Link>.</p>}
       {duels.length > 0 && (
         <section className="mt-8">

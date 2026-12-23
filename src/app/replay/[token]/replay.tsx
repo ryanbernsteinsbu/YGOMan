@@ -44,7 +44,7 @@ export function Replay({ path, first, steps, cards, board, names, seat, save }: 
   const duel = useMemo(() => ({
     cards, log: log.slice(0, lines),
     view: {
-      key: "", version: 0, status: "over" as const, seats: [], invited: [], isHost: false, solo: false, formats: [], deck: null, replay: null, table: null,
+      key: "", version: 0, status: "over" as const, seats: [], invited: [], isHost: false, solo: false, format: null, formats: [], deck: null, replay: null, table: null,
       players: names.map((name) => ({ name, wins: 0, ready: false, hasDeck: true, online: true })),
     },
   }), [cards, log, lines, names]);

@@ -62,10 +62,10 @@ The import takes too long for Vercel, so your computer does it and writes straig
 3. Run:
 
    ```sh
-   npm run import:hosted -- ygo
+   npm run import:hosted
    ```
 
-Run it again when you want new cards, prices or banlists.
+When you want new cards, prices, banlists and tournament decks, run `npm run update`. It updates your own database and the online one.
 
 ## 6. Check it
 

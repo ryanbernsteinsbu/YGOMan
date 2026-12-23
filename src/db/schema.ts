@@ -1,13 +1,14 @@
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
-  type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, pgView, real, serial, text, timestamp, unique, uniqueIndex,
+  type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, pgView, primaryKey, real, serial, text, timestamp, unique, uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { CONDITIONS } from "../core/conditions";
 import type { DeckDoc, DeckKind } from "../core/deck-rules";
 import type { DraftSettings, DraftState, Player } from "../core/draft-rules";
 import type { DuelState, Seat, TableView } from "../core/duel-rules";
 import type { Duelist } from "../core/duels";
+import type { Partner } from "../core/played-with";
 import type { Step } from "../core/replay-rules";
 import type { ReplayPlayer } from "../core/replays";
 import type { FormatRule } from "../games/types";
@@ -110,6 +111,16 @@ export const card = pgTable("card", {
   imageUrl: text(),
   thumbUrl: text(),
 }, (t) => [unique().on(t.game, t.externalId), index().using("gin", t.listIds), index().on(t.game, t.family)]);
+
+/** Which cards are played in the same decks. Rebuilt by the import. */
+export const playedWith = pgTable("played_with", {
+  game: text().notNull(),
+  /** Covers every version of the card. */
+  family: text().notNull(),
+  /** How many of the decks have it. */
+  decks: integer().notNull(),
+  partners: jsonb().$type<Partner[]>().notNull(),
+}, (t) => [primaryKey({ columns: [t.game, t.family] })]);
 
 export const printing = pgTable("printing", {
   id: serial().primaryKey(),
@@ -230,6 +241,8 @@ export const duel = pgTable("duel", {
   /** The host first. Someone testing alone is in both seats. */
   players: jsonb().$type<Duelist[]>().notNull(),
   invited: text().array().notNull().default([]),
+  /** Both decks have to be legal in it. null plays without a banlist. */
+  format: text(),
   state: jsonb().$type<DuelState>(),
   /** Where this game is being recorded. */
   replay: text(),
@@ -249,6 +262,8 @@ export const replay = pgTable("replay", {
   players: jsonb().$type<ReplayPlayer[]>().notNull(),
   /** The table before the first move. */
   first: jsonb().$type<TableView>().notNull(),
+  /** Every card there is to see, filled in when the game ends. People without an account may load pictures of these. */
+  cards: integer().array().notNull().default([]),
   winner: integer().$type<Seat>(),
   turns: integer().notNull().default(0),
   /** Players who keep it. Without any, it is deleted some days after the game. */
@@ -256,7 +271,7 @@ export const replay = pgTable("replay", {
   /** null while the game is being played. */
   endedAt: timestamp({ withTimezone: true }),
   createdAt: now(),
-}, (t) => [index().using("gin", t.players)]);
+}, (t) => [index().using("gin", t.players), index().using("gin", t.cards)]);
 
 /** What each move changed, one row each, so that a move never rewrites the ones before it. */
 export const replayStep = pgTable("replay_step", {

@@ -2,7 +2,8 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const MAX_AGE_MS = 20 * 60 * 60 * 1000;
+/** Sources are asked again after this long. */
+export const MAX_AGE_MS = 20 * 60 * 60 * 1000;
 
 /** Downloads through a disk cache, so a failed import resumes and sources aren't hit twice a day. */
 export async function cachedFile(url: string, file: string, check: (bytes: Buffer) => void = () => {}): Promise<Buffer> {

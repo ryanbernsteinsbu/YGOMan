@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { saveCatalog } from "@/core/catalog";
+import { relatedCards } from "@/core/deck-search";
 import { createDeck } from "@/core/decks";
 import { actInDuel, createDuel, type DuelAction, type DuelViewer, getDuel, listDuelInvites, listDuels, listTokens, pollDuel, type RoomView } from "@/core/duels";
 import { acceptFriend, getFriendCode, listFriends, requestFriend } from "@/core/friends";
 import { framesOf, replayView } from "@/core/replay-rules";
-import { getReplay, listReplays, saveReplay } from "@/core/replays";
+import { savePlayedWith } from "@/core/played-with";
+import { getReplay, isCardInReplay, listReplays, saveReplay } from "@/core/replays";
 import { db } from "@/db";
 import { card, replay, user } from "@/db/schema";
 import { getGame } from "@/games";
@@ -42,9 +44,9 @@ const view = async (table: string, who: DuelViewer, after = 0) => (await pollDue
 const act = (who: DuelViewer, table: string, action: DuelAction) => actInDuel(db, who, table, action);
 
 test("a friend is invited, both get ready, play, side and play again", async () => {
-  await expect(createDuel(db, ann, { deck: annDeck, solo: false, against: null, friend: eve.id })).rejects.toThrow("only invite friends");
-  await expect(createDuel(db, ann, { deck: bobDeck, solo: false, against: null, friend: null })).rejects.toThrow("doesn't exist"); // Bob didn't share it
-  const table = await createDuel(db, ann, { deck: annDeck, solo: false, against: null, friend: bob.id });
+  await expect(createDuel(db, ann, { deck: annDeck, format: null, solo: false, against: null, friend: eve.id })).rejects.toThrow("only invite friends");
+  await expect(createDuel(db, ann, { deck: bobDeck, format: null, solo: false, against: null, friend: null })).rejects.toThrow("doesn't exist"); // Bob didn't share it
+  const table = await createDuel(db, ann, { deck: annDeck, format: null, solo: false, against: null, friend: bob.id });
   expect((await listDuelInvites(db, bob.id)).map((i) => i.token)).toEqual([table]);
   await act(bob, table, { type: "join" });
   expect(await listDuelInvites(db, bob.id)).toEqual([]);
@@ -86,7 +88,7 @@ test("a friend is invited, both get ready, play, side and play again", async () 
 });
 
 test("alone, against a second deck or nobody, one person plays every side", async () => {
-  const table = await createDuel(db, ann, { deck: annDeck, solo: true, against: annDeck, friend: null });
+  const table = await createDuel(db, ann, { deck: annDeck, format: null, solo: true, against: annDeck, friend: null });
   await act(ann, table, { type: "move", as: 0, move: { do: "first", first: true } });
   await act(ann, table, { type: "move", as: 1, move: { do: "draw", n: 1 } });
   const both = await view(table, ann);
@@ -94,13 +96,13 @@ test("alone, against a second deck or nobody, one person plays every side", asyn
   expect(both.table!.zones["1:hand"].cards.map((c) => typeof c.id)).toEqual(Array(6).fill("number"));
   await act(ann, table, { type: "again" });
   expect((await view(table, ann)).table).toMatchObject({ turn: 0 });
-  const nobody = await createDuel(db, ann, { deck: annDeck, solo: true, against: null, friend: null });
+  const nobody = await createDuel(db, ann, { deck: annDeck, format: null, solo: true, against: null, friend: null });
   expect((await view(nobody, ann)).table).toMatchObject({ alone: true });
   expect((await listDuels(db, ann.id)).map((d) => d.token)).toEqual(expect.arrayContaining([table, nobody]));
 });
 
 test("browsers are only told what changed, and see who is there", async () => {
-  const table = await createDuel(db, ann, { deck: annDeck, solo: false, against: null, friend: null });
+  const table = await createDuel(db, ann, { deck: annDeck, format: null, solo: false, against: null, friend: null });
   await act(bob, table, { type: "join" });
   const first = (await pollDuel(db, ann, table, null, 0, 100_000)) as RoomView;
   expect(first.players.map((p) => p.online)).toEqual([true, false]);
@@ -113,7 +115,7 @@ test("browsers are only told what changed, and see who is there", async () => {
 });
 
 test("a finished game can be watched again, step by step, until a week later unless someone saved it", async () => {
-  const table = await createDuel(db, ann, { deck: annDeck, solo: false, against: null, friend: null });
+  const table = await createDuel(db, ann, { deck: annDeck, format: null, solo: false, against: null, friend: null });
   await act(bob, table, { type: "join" });
   await act(bob, table, { type: "deck", deck: bobDeck });
   for (const who of [ann, bob]) await act(who, table, { type: "ready", ready: true });
@@ -129,6 +131,8 @@ test("a finished game can be watched again, step by step, until a week later unl
   await move({ do: "move", uids: [hand[0].uid], to: "grave" });
   await move({ do: "say", text: "good game" });
   expect(await getReplay(db, token!)).toBeNull(); // it would show the opponent's hand
+  const recorded = () => db.select({ cards: replay.cards }).from(replay).where(eq(replay.token, token!));
+  expect(await recorded()).toEqual([{ cards: [] }]); // so guests can't load their pictures yet
   expect((await view(table, ann)).replay).toBeNull();
   await move({ do: "concede" });
   expect((await view(table, bob)).replay).toBe(token);
@@ -136,6 +140,10 @@ test("a finished game can be watched again, step by step, until a week later unl
 
   const game = (await getReplay(db, token!))!;
   const { frames, log } = framesOf(game.first, game.steps);
+  // Guests may load the pictures of exactly the cards that show up.
+  expect(game.cards.toSorted()).toEqual([...new Set(frames.flatMap(({ table: t }) => Object.values(t.zones).flatMap((z) => z.cards.flatMap((c) => c.id ?? []))))].toSorted());
+  expect(await isCardInReplay(db, hand[0].id)).toBe(true);
+  expect(await isCardInReplay(db, extra[0])).toBe(false);
   const end = (await getDuel(db, table))!.state!;
   expect(frames.at(-1)!.table).toEqual(JSON.parse(JSON.stringify(replayView(end))));
   expect(log.map((l) => l.text)).toEqual(end.log.map((l) => l.text));
@@ -155,9 +163,59 @@ test("a finished game can be watched again, step by step, until a week later unl
   await saveReplay(db, bob.id, token!, false);
   expect(await getReplay(db, token!)).toBeNull();
   // Ending any other game clears it out. A game nobody started leaves no replay.
-  const solo = await createDuel(db, ann, { deck: annDeck, solo: true, against: null, friend: null });
+  const solo = await createDuel(db, ann, { deck: annDeck, format: null, solo: true, against: null, friend: null });
   const before = (await listReplays(db, ann.id)).length;
   await act(ann, solo, { type: "again" });
   expect(await listReplays(db, ann.id)).toHaveLength(before);
   expect(await db.$count(replay, eq(replay.token, token!))).toBe(0);
+});
+
+test("a format's banlist and points decide which decks can be played in it", async () => {
+  const legal = (over: Record<string, { limit: number; points?: number }>) => db.update(card).set({ formats: over });
+  const [first, second] = main;
+  const rules = { tcg: { limit: 1 }, edison: { limit: 3 }, genesys: { limit: 3, points: 11 } };
+  await legal(rules).where(inArray(card.id, [...main, ...extra, ...side]));
+  await legal({ tcg: { limit: 1 }, genesys: { limit: 3, points: 1 } }).where(eq(card.id, first)); // a modern card
+  const deck = (cards: number[], format = "tcg", pointCap = 0) => createDeck(db, ann.id, "ygo", "Test", "deck", { ...doc(), format, pointCap, zones: { main: cards, extra: [], side: [] } });
+  const play = async (id: number, format: string | null, against: number | null = null) => createDuel(db, ann, { deck: id, format, solo: true, against, friend: null });
+
+  const small = await deck([first, second]); // too few cards for a real game, but fine for a test
+  await expect(play(small, "tcg")).resolves.toBeTypeOf("string");
+  await expect(play(small, "edison")).rejects.toThrow("Duel card 8001 isn't allowed in Edison");
+  await expect(play(await deck([second, second]), "tcg")).rejects.toThrow("2 copies, but only 1");
+  await expect(play(small, "nonsense")).rejects.toThrow("doesn't exist");
+  // 100 points are fine and 101 aren't, whatever cap the deck itself was given.
+  const nine = Array(9).fill(second) as number[];
+  await db.update(card).set({ formats: { genesys: { limit: 9, points: 11 } } }).where(eq(card.id, second));
+  await expect(play(await deck([...nine, first], "genesys", 500), "genesys")).resolves.toBeTypeOf("string");
+  const over = await deck([...nine, first, first], "genesys", 500);
+  await expect(play(over, "genesys")).rejects.toThrow("101 points, over the cap of 100");
+  await expect(play(small, "tcg", over)).rejects.toThrow("Test can't be played in TCG");
+  await expect(play(over, null)).resolves.toBeTypeOf("string"); // no banlist
+
+  // A guest seat follows the format of the match, not of the deck. The cards are what counts.
+  const table = await createDuel(db, ann, { deck: await deck([first]), format: "genesys", solo: false, against: null, friend: null });
+  await act(bob, table, { type: "join" });
+  await expect(act(bob, table, { type: "deck", deck: await createDeck(db, bob.id, "ygo", "Bob's big deck", "deck", { ...doc(), zones: { main: [...nine, first, first] } }) })).rejects.toThrow("over the cap");
+  await act(bob, table, { type: "deck", deck: await createDeck(db, bob.id, "ygo", "Bob's small deck", "deck", { ...doc(), zones: { main: [first] } }) });
+  expect(await view(table, bob)).toMatchObject({ format: "genesys", formats: ["genesys", "genesys"], deck: { format: "genesys" } });
+});
+
+test("related cards share an archetype, and a format leaves out what it doesn't have", async () => {
+  const set = (id: number, archetypes: string[], formats: object) => db.update(card).set({ attributes: sql`${card.attributes} || ${JSON.stringify({ archetypes })}::jsonb`, formats: formats as never }).where(eq(card.id, id));
+  await set(main[0], ["Big Duel", "Duel"], { tcg: { limit: 3 } });
+  await set(main[1], ["Duel"], { tcg: { limit: 0 } });
+  await set(main[2], ["Big Duel", "Duel"], { edison: { limit: 3 } });
+  const all = await relatedCards(db, main[0], null);
+  expect(all.groups).toEqual([{ name: "Big Duel", ids: [main[2]] }, { name: "Duel", ids: [main[1], main[2]] }]);
+  expect(Object.keys(all.cards).map(Number).toSorted()).toEqual([main[1], main[2]].toSorted());
+  expect((await relatedCards(db, main[0], "tcg")).groups).toEqual([{ name: "Big Duel", ids: [] }, { name: "Duel", ids: [main[1]] }]);
+  expect((await relatedCards(db, main[5], null)).groups).toEqual([]);
+
+  // Played in the same decks: the card outside the archetype shows up, on both sides.
+  const [a, mate, cannon, staple] = [8001, 8002, 8006, 8007].map(String);
+  await savePlayedWith(db, "ygo", [...Array.from({ length: 4 }, () => [a, a, mate, cannon, staple]), [a, staple], ...Array.from({ length: 5 }, () => [staple, "8008"])]);
+  const often = (await relatedCards(db, main[0], null)).groups.at(-1);
+  expect(often).toEqual({ name: "Often played with it", ids: [main[5]], shares: { [main[5]]: 0.8 }, decks: 5 }); // not its archetype, and not what every deck plays
+  expect((await relatedCards(db, main[5], null)).groups).toEqual([expect.objectContaining({ ids: expect.arrayContaining([main[0], main[1]]) })]);
 });

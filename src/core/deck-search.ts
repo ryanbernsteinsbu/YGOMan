@@ -1,9 +1,9 @@
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db";
-import { card, printing } from "@/db/schema";
+import { card, playedWith, printing } from "@/db/schema";
 import { getGame } from "@/games";
-import { codeMatches, hasWords, nameMatches, toSearchName } from "./cards";
+import { codeMatches, hasWords, isCurrent, nameMatches, toSearchName } from "./cards";
 import { toDeckCard } from "./decks";
 import { UserError } from "./errors";
 
@@ -70,6 +70,40 @@ export async function searchDeckCards(db: Db, q: DeckQuery) {
   ).limit(PAGE_SIZE + 1).offset((page - 1) * PAGE_SIZE);
   return { cards: rows.slice(0, PAGE_SIZE).map(toDeckCard), hasMore: rows.length > PAGE_SIZE };
 }
+
+/** `shares` says by card how many of the decks with the first card play it too, out of `decks`. */
+interface RelatedGroup { name: string; ids: number[]; shares?: Record<number, number>; decks?: number }
+const MAX_PLAYED_WITH = 30;
+
+/**
+ * Cards that belong with this one: from its archetypes, or whatever its game calls related, and then others that
+ * tournament decks play with it. With a format, only cards from that format.
+ */
+export async function relatedCards(db: Db, cardId: number, format: string | null) {
+  const [from] = await db.select().from(card).where(eq(card.id, cardId));
+  if (!from) throw new UserError("That card doesn't exist.");
+  const related = getGame(from.game).duel?.related;
+  const traits = (c: { traits: Record<string, string[]> }) => (related ? c.traits[related.trait] ?? [] : []);
+  const names = traits(toDeckCard(from));
+  const [played] = await db.select().from(playedWith).where(and(eq(playedWith.game, from.game), eq(playedWith.family, from.family)));
+  const share = new Map(played?.partners.map((p) => [p.family, p.share]));
+  if (!names.length && !share.size) return { groups: [], cards: {} };
+  const rows = await db.select().from(card).where(and(
+    eq(card.game, from.game), ne(card.family, from.family),
+    or(
+      related && names.length ? sql`${card.attributes} -> ${related.field}::text ?| array[${sql.join(names.map((name) => sql`${name}`), sql`, `)}]::text[]` : undefined,
+      share.size ? inArray(card.family, [...share.keys()]) : undefined,
+    ),
+    format === null ? isCurrent : sql`${card.formats} ? ${format}`,
+  )).orderBy(asc(card.name));
+  const cards = new Map(rows.map((row) => [row.family, toDeckCard(row)]));
+  const groups: RelatedGroup[] = names.map((name) => ({ name, ids: [...cards.values()].flatMap((c) => (traits(c).includes(name) ? [c.id] : [])) }));
+  const partners = [...share].flatMap(([family, share]) => { const c = cards.get(family); return c && !traits(c).some((t) => names.includes(t)) ? [{ id: c.id, share }] : []; }).slice(0, MAX_PLAYED_WITH);
+  if (partners.length) groups.push({ name: "Often played with it", ids: partners.map((p) => p.id), shares: Object.fromEntries(partners.map((p) => [p.id, p.share])), decks: played.decks });
+  const shown = new Set(groups.flatMap((g) => g.ids));
+  return { groups, cards: Object.fromEntries([...cards.values()].filter((c) => shown.has(c.id)).map((c) => [c.id, c])) };
+}
+export type Related = Awaited<ReturnType<typeof relatedCards>>;
 
 export const listSetNames = async (db: Db, game: string) =>
   (await db.selectDistinct({ name: printing.setName }).from(printing).innerJoin(card, eq(card.id, printing.cardId))

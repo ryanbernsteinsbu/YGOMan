@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, arrayContains, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { replay, replayStep } from "@/db/schema";
 import type { DuelState } from "./duel-rules";
@@ -29,10 +29,15 @@ export async function addStep(tx: Db, token: string, before: DuelState, after: D
   if (step) await tx.insert(replayStep).values({ replay: token, step });
 }
 
+/** The ids of all cards on the table or in the log at any time. */
+const cardsSeen = (token: string) => sql`array(select distinct id::int from (
+  select ${replay.first} as part from ${replay} where ${replay.token} = ${token} union all select ${replayStep.step} from ${replayStep} where ${replayStep.replay} = ${token}
+) parts, lateral (select jsonb_path_query(part, '$.zones.*.cards[*].id') union all select jsonb_path_query(part, '$.log[*].ids[*]')) ids(id) where jsonb_typeof(id) = 'number')`;
+
 /** Closes the recording of a game that is over or was left. Games without a first turn aren't worth keeping. Also clears out old ones. */
 export async function endReplay(tx: Db, token: string | null, state: DuelState | null) {
   if (token && !state?.turn) await tx.delete(replay).where(eq(replay.token, token));
-  else if (token && state) await tx.update(replay).set({ winner: state.winner, turns: state.turn, endedAt: new Date() }).where(and(eq(replay.token, token), sql`${replay.endedAt} is null`));
+  else if (token && state) await tx.update(replay).set({ cards: cardsSeen(token), winner: state.winner, turns: state.turn, endedAt: new Date() }).where(and(eq(replay.token, token), sql`${replay.endedAt} is null`));
   await tx.delete(replay).where(and(isNotNull(replay.endedAt), sql`not ${saved}`, sql`not ${recent}`));
 }
 
@@ -43,6 +48,9 @@ export async function getReplay(db: Db, token: string) {
   const steps = await db.select({ step: replayStep.step }).from(replayStep).where(eq(replayStep.replay, token)).orderBy(asc(replayStep.id));
   return { ...row, steps: steps.map((s) => s.step) };
 }
+
+/** People without an account may load pictures of cards in finished games, because anyone with the link can watch those. */
+export const isCardInReplay = async (db: Db, cardId: number) => await db.$count(replay, and(arrayContains(replay.cards, [cardId]), watchable)) > 0;
 
 const played = (userId: string) => sql`${replay.players} @> ${JSON.stringify([{ id: userId }])}::jsonb`;
 

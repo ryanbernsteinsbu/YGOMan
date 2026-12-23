@@ -5,8 +5,8 @@ import type { Db } from "@/db";
 import { card, duel, user } from "@/db/schema";
 import { getGame } from "@/games";
 import type { DuelBoard } from "@/games/types";
-import type { Cards } from "./deck-rules";
-import { getDeck, loadDeckCards } from "./decks";
+import { allIds, type Cards, findProblems, MAX_ZONE, switchFormat } from "./deck-rules";
+import { cardsForFormat, getDeck, loadDeckCards } from "./decks";
 import { cubeParts } from "./draft-rules";
 import { boardFor, DuelMove, duelView, playDuel, type Seat, startDuel, type TableView } from "./duel-rules";
 import { UserError } from "./errors";
@@ -54,11 +54,25 @@ const boardOf = (row: { game: string; players?: Duelist[] }): DuelBoard => {
 };
 const partsOf = (game: string, zones: Zones) => cubeParts({ format: "", pointCap: 0, flags: {}, zones }, getGame(game).deck);
 
-async function readDeck(db: Db, userId: string, id: number) {
+const TOLD = 3;
+/** A deck to play with. With a format, it gets that format's version of each card and has to follow its banlist and points. */
+async function readDeck(db: Db, userId: string, id: number, format: string | null) {
   const deck = await getDeck(db, userId, id);
   if (!deck || deck.kind === "cube") throw new UserError("That deck doesn't exist any more.");
   if (!partsOf(deck.game, deck.doc.zones).main.length) throw new UserError(`${deck.name} has no cards in its main deck.`);
-  return { game: deck.game, deck: { name: deck.name, format: deck.doc.format, zones: deck.doc.zones } };
+  if (format === null) return { game: deck.game, deck: { name: deck.name, format: deck.doc.format, zones: deck.doc.zones } };
+  const settings = getGame(deck.game).deck;
+  const chosen = settings.formats.find((f) => f.id === format);
+  if (!chosen) throw new UserError("That format doesn't exist.");
+  const { swaps, cards } = await cardsForFormat(db, deck.game, allIds(deck.doc), format);
+  const doc = switchFormat(deck.doc, settings, format, swaps);
+  // Only the banlist and points count here. Decks that are too small or too big can still be tried out.
+  const { messages } = findProblems(doc, cards, { ...settings, zones: settings.zones.map((z) => ({ ...z, min: 0, max: MAX_ZONE })) });
+  if (messages.length) {
+    const more = messages.length - TOLD;
+    throw new UserError(`${deck.name} can't be played in ${chosen.name}. ${messages.slice(0, TOLD).join(" ")}${more > 0 ? ` And ${more} more.` : ""}`);
+  }
+  return { game: deck.game, deck: { name: deck.name, format, zones: doc.zones } };
 }
 
 /** A new game, and the recording of it. */
@@ -70,20 +84,21 @@ const begin = async (tx: Db, row: Pick<Row, "game">, players: Duelist[]) => {
 };
 
 /** Opens a table with your deck: to test alone, against a second deck if you like, or to wait for a friend. */
-export async function createDuel(db: Db, me: DuelViewer, input: { deck: number; solo: boolean; against: number | null; friend: string | null }) {
-  const { game, deck } = await readDeck(db, me.id, input.deck);
+export async function createDuel(db: Db, me: DuelViewer, input: { deck: number; format: string | null; solo: boolean; against: number | null; friend: string | null }) {
+  const { format } = input;
+  const { game, deck } = await readDeck(db, me.id, input.deck, format);
   const token = randomBytes(12).toString("base64url");
   const player = { id: me.id, name: me.name, deck, ready: false, wins: 0 };
   if (input.solo) {
-    const second = input.against === null ? null : await readDeck(db, me.id, input.against);
+    const second = input.against === null ? null : await readDeck(db, me.id, input.against, format);
     if (second && second.game !== game) throw new UserError("Both decks have to be for the same game.");
     const players: Duelist[] = [player, { ...player, name: second ? "Opponent" : "Nobody", deck: second?.deck ?? null }];
-    await db.transaction(async (tx) => { await tx.insert(duel).values({ token, hostId: me.id, game, players, ...await begin(tx, { game }, players) }); });
+    await db.transaction(async (tx) => { await tx.insert(duel).values({ token, hostId: me.id, game, format, players, ...await begin(tx, { game }, players) }); });
     return token;
   }
   boardOf({ game });
   if (input.friend) await checkFriend(db, me.id, input.friend);
-  await db.insert(duel).values({ token, hostId: me.id, game, players: [player], invited: input.friend ? [input.friend] : [] });
+  await db.insert(duel).values({ token, hostId: me.id, game, format, players: [player], invited: input.friend ? [input.friend] : [] });
   return token;
 }
 
@@ -127,7 +142,7 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
       return;
     case "deck": {
       playersOnly(); waitingOnly();
-      const { game, deck } = await readDeck(tx, me.id, action.deck);
+      const { game, deck } = await readDeck(tx, me.id, action.deck, row.format);
       if (game !== row.game) throw new UserError("Both decks have to be for the same game.");
       await save({ players: withMine({ deck, ready: false }) });
       return;
@@ -203,7 +218,7 @@ export async function roomView(db: Db, row: Row, me: DuelViewer, online: boolean
   const invited = row.hostId === me.id && row.invited.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, row.invited)) : [];
   return {
     key: `${row.version}.${online.map(Number).join("")}`, version: row.version, status: row.status, seats, invited,
-    isHost: row.hostId === me.id, solo: isSolo(row.players), formats: formatsOf(row.players),
+    isHost: row.hostId === me.id, solo: isSolo(row.players), format: row.format, formats: formatsOf(row.players),
     players: row.players.map((p, seat) => ({ name: p.name, wins: p.wins, ready: p.ready, hasDeck: p.deck !== null, online: online[seat] ?? false })),
     deck: row.status === "waiting" ? mine?.deck ?? null : null,
     /** Once a game is over, its players can watch it again. */

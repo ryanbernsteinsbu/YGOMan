@@ -7,6 +7,7 @@ import { suggestFlags } from "./flags";
 import { icons, levelName } from "./icons";
 import { csv, ydk, ydke } from "./lists";
 import { pegasus } from "./pegasus";
+import { loadDecks } from "./popular";
 
 const Attributes = z.object({
   type: z.string(),
@@ -54,6 +55,7 @@ export const ygo = defineGame<YgoAttributes>({
       icons: icons(a),
     };
   },
+  loadDecks,
   listFormats: [ydk, ydke, csv],
   deck,
   suggestFlags,

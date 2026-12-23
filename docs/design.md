@@ -119,10 +119,12 @@ Notes:
 - "Start turn" appears once the other player has ended theirs, and draws a card. The first turn starts by itself. In formats with older rules (`classic` in the board: Edison and GOAT) the player who goes first draws too, and there are no Extra Monster Zones. That holds when both decks are in such a format.
 - Declared effects, attacks, shuffles, draws, Thinking and OK are lines in the log with an `effect`. Browsers play the animation and sound once when the line arrives, so nothing has to be switched off again.
 - Sounds are made in the browser (`use-sounds.ts`), except the one for drawing (`public/sounds/draw.mp3`). A button turns them off.
+- A duel has one format, or no banlist. In a format, both decks must follow its banlist and copy limits, and in Genesys stay within 100 points whatever cap the deck was given. Checked on the server when a deck is chosen (`readDeck` in `src/core/duels.ts`), and the deck gets that format's version of each card. The size of a deck isn't checked, so unfinished decks can be tested.
+- "Related cards" in the card viewer lists the card's archetypes, and then cards from outside them that tournament decks play with it (`relatedCards`, `src/core/played-with.ts`). Those come from the 8,000 newest tournament decks on YGOPRODeck. Their deck list isn't part of the documented API, so the import goes on without it if it changes.
 - A duel keeps its own copy of each deck. Before each game you can swap side deck cards one for one, so no part of the deck changes size. Dice decide who chooses who starts the first game (the server rolls, and browsers show it), and after that the loser chooses.
 - Every game is recorded: the table at the start, then one row per move with what it changed (`replay` and `replay_step`, `src/core/replay-rules.ts`). Old replays keep working when the rules code changes, because nothing is played again.
 - A replay opens once the game is over or was left, so nobody can use it to look into a hand. It shows both hands and face-down cards, but not what is left in the decks and extra decks.
-- Anyone with the link can watch a replay, without an account. The History tab lists your own. Finished games are deleted after 7 days unless one of their players saved them. Old ones are cleared out whenever a game ends.
+- Anyone with the link can watch a replay, without an account. They may load the pictures of cards in finished games (`replay.cards`) and no others. The History tab lists your own. Finished games are deleted after 7 days unless one of their players saved them. Old ones are cleared out whenever a game ends.
 - Not built: timers, undo, guests without an account, and Speed or Rush Duel boards.
 
 ## Realize

@@ -6,16 +6,21 @@ import { useState } from "react";
 import { createDuel } from "@/app/actions";
 import { useAction } from "@/components/use-action";
 
-interface DeckOption { id: number; game: string; name: string }
+/** `format` is what the deck was built for. Drafted decks have none. */
+interface DeckOption { id: number; game: string; format: string | null; name: string }
 
-export function NewDuel({ decks, friends, preferred }: { decks: DeckOption[]; friends: { id: string; name: string }[]; preferred: number | null }) {
+export function NewDuel({ decks, formats, friends, preferred }: { decks: DeckOption[]; formats: Record<string, { id: string; name: string }[]>; friends: { id: string; name: string }[]; preferred: number | null }) {
   const router = useRouter();
   const { run, pending, error } = useAction();
   const [deck, setDeck] = useState((decks.find((d) => d.id === preferred) ?? decks[0]).id);
   const [against, setAgainst] = useState<number | null>(null);
   const [friend, setFriend] = useState<string | null>(null);
-  const game = decks.find((d) => d.id === deck)?.game;
-  const open = (solo: boolean) => run(() => createDuel({ deck, solo, against: solo ? against : null, friend: solo ? null : friend }), (token) => router.push(`/duel/${token}`));
+  const chosen = decks.find((d) => d.id === deck)!;
+  const { game } = chosen;
+  /** undefined follows the deck, and null is no banlist. */
+  const [picked, setPicked] = useState<string | null>();
+  const format = picked === undefined ? chosen.format : picked;
+  const open = (solo: boolean) => run(() => createDuel({ deck, format, solo, against: solo ? against : null, friend: solo ? null : friend }), (token) => router.push(`/duel/${token}`));
   const select = (value: number | null, onChange: (id: number | null) => void, list: DeckOption[], none?: string) => (
     <select className="field w-full" value={value ?? ""} onChange={(e) => onChange(Number(e.target.value) || null)}>
       {none && <option value="">{none}</option>}
@@ -24,7 +29,16 @@ export function NewDuel({ decks, friends, preferred }: { decks: DeckOption[]; fr
   );
   return (
     <div className="mt-5 grid gap-4">
-      <label className="label max-w-md">Your deck{select(deck, (id) => id && setDeck(id), decks)}</label>
+      <div className="grid max-w-3xl items-start gap-4 sm:grid-cols-2">
+        <label className="label">Your deck{select(deck, (id) => { if (id) { setDeck(id); setPicked(undefined); } }, decks)}</label>
+        <label className="label">Format
+          <select className="field w-full" value={format ?? ""} onChange={(e) => setPicked(e.target.value || null)}>
+            {formats[game].map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            <option value="">No banlist, any cards</option>
+          </select>
+          <span className="text-sm text-muted">{format === null ? "Every deck can be played." : "Both decks have to follow its banlist and points."}</span>
+        </label>
+      </div>
       <div className="grid gap-4 md:grid-cols-2">
         <section className="panel grid content-start gap-3 p-4">
           <h2 className="font-semibold">Test alone</h2>

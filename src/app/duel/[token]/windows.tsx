@@ -1,14 +1,19 @@
 "use client";
 
 import { X } from "lucide-react";
-import { type DragEvent, type MouseEvent, type ReactNode, useState } from "react";
+import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useState } from "react";
 import { CardImage } from "@/components/card-image";
-import type { Cards } from "@/core/deck-rules";
+import type { Cards, DeckCard } from "@/core/deck-rules";
+import type { Related } from "@/core/deck-search";
 import type { SeenCard } from "@/core/duel-rules";
 import { Back, HandCard } from "./tiles";
 
 /** The cards of one pile, above the table. The table stays usable, so a card can be dragged out. */
-export function PileWindow({ title, cards, list, unseen, hidden, canDrag, onOpen, onLook, onDrag, onClose, children }: {
+export function PileWindow({ title, cards, list, unseen, hidden, canDrag, onOpen, onLook, onDrag, onClose, caption, empty = "Empty", children }: {
+  /** Written under a card. */
+  caption?: (id: number | null) => string | undefined;
+  /** What it says without any cards. */
+  empty?: string;
   /** How many more cards there are that this player may not see. */
   unseen: number;
   title: string; cards: Cards; list: SeenCard[]; hidden: boolean; canDrag: boolean; onClose: () => void; children?: ReactNode;
@@ -32,12 +37,41 @@ export function PileWindow({ title, cards, list, unseen, hidden, canDrag, onOpen
           {shown.map((c) => (
             <li key={c.uid} className={c.up || c.id === null ? "" : "opacity-90"}>
               <HandCard card={c} cards={cards} draggable={canDrag} className="w-full" onOpen={(e) => onOpen(e, c)} onLook={() => onLook(c.id)} onDragStart={(e) => onDrag(e, c)} />
+              {caption && <span className="block text-center text-xs tabular-nums">{caption(c.id)}</span>}
             </li>
           ))}
           {!wanted && Array.from({ length: unseen }, (_, i) => <li key={`unseen-${i}`} aria-label="Face-down card"><Back className="w-full" /></li>)}
         </ul>
-      ) : <p className="py-4 text-center text-muted">{list.length ? "No card has that name." : "Empty"}</p>}
+      ) : <p className="py-4 text-center text-muted">{list.length ? "No card has that name." : empty}</p>}
     </section>
+  );
+}
+
+/** Cards that belong with one card: from its archetypes, and from the decks it is played in. */
+export function RelatedWindow({ card, format, onOpen, onLook, onClose }: {
+  card: DeckCard; format: string | null; onOpen: (e: MouseEvent<HTMLElement>, card: DeckCard) => void; onLook: (card: DeckCard) => void; onClose: () => void;
+}) {
+  const [found, setFound] = useState<Related | string | null>(null);
+  const [group, setGroup] = useState(0);
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch(`/api/cards/${card.id}/related?${new URLSearchParams(format ? { format } : {})}`, { signal: abort.signal })
+      .then(async (res) => setFound(res.ok ? await res.json() : res.status === 401 ? "Sign in to look up related cards." : "The related cards didn't load. Close this and try again."))
+      .catch(() => { if (!abort.signal.aborted) setFound("The related cards didn't load. Close this and try again."); });
+    return () => abort.abort();
+  }, [card.id, format]);
+  const { groups, cards } = found && typeof found !== "string" ? found : { groups: [], cards: {} };
+  const { ids = [], shares, decks } = groups[group] ?? {};
+  const list = ids.map((id): SeenCard => ({ uid: id, id, by: 0, up: true, turned: false, counters: 0 }));
+  const percent = (id: number | null) => (shares && id !== null ? `${Math.round(shares[id] * 100)}%` : undefined);
+  return (
+    <PileWindow
+      title={`Related to ${card.name}`} cards={cards} list={list} unseen={0} hidden={false} canDrag={false} onClose={onClose} onDrag={() => {}}
+      onOpen={(e, c) => onOpen(e, cards[c.id!])} onLook={(id) => { if (id !== null) onLook(cards[id]); }} caption={percent} empty={found === null ? "Loading…" : typeof found === "string" ? found : groups.length ? "No other cards" : "It has no archetype, and too few recent tournament decks play it."}
+    >
+      {shares && <span className="text-muted">Share of {decks} tournament decks with it</span>}
+      {groups.map((g, i) => <button key={g.name} className="chip" aria-pressed={i === group} onClick={() => setGroup(i)}>{g.name} <span className="text-muted tabular-nums">{g.ids.length}</span></button>)}
+    </PileWindow>
   );
 }
 
