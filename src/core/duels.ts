@@ -8,7 +8,7 @@ import type { DuelBoard } from "@/games/types";
 import type { Cards } from "./deck-rules";
 import { getDeck, loadDeckCards } from "./decks";
 import { cubeParts } from "./draft-rules";
-import { DuelMove, duelView, playDuel, type Seat, startDuel } from "./duel-rules";
+import { boardFor, DuelMove, duelView, playDuel, type Seat, startDuel } from "./duel-rules";
 import { UserError } from "./errors";
 import { friendIds } from "./friends";
 
@@ -43,10 +43,11 @@ export type DuelAction = z.infer<typeof DuelAction>;
 const gone = () => new UserError("That duel doesn't exist any more.");
 const seatsOf = (players: Duelist[], id: string) => ([0, 1] as const).filter((seat) => players[seat]?.id === id);
 const isSolo = (players: Duelist[]) => players[0].id === players[1]?.id;
-const boardOf = (row: { game: string }): DuelBoard => {
+const formatsOf = (players: Duelist[]) => players.flatMap((p) => p.deck?.format ?? []);
+const boardOf = (row: { game: string; players?: Duelist[] }): DuelBoard => {
   const { duel: board, name } = getGame(row.game);
   if (!board) throw new UserError(`${name} can't be played here yet.`);
-  return board;
+  return boardFor(board, formatsOf(row.players ?? []));
 };
 const partsOf = (game: string, zones: Zones) => cubeParts({ format: "", pointCap: 0, flags: {}, zones }, getGame(game).deck);
 
@@ -196,7 +197,7 @@ export async function roomView(db: Db, row: Row, me: DuelViewer, online: boolean
   const invited = row.hostId === me.id && row.invited.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, row.invited)) : [];
   return {
     key: `${row.version}.${online.map(Number).join("")}`, version: row.version, status: row.status, seats, invited,
-    isHost: row.hostId === me.id, solo: isSolo(row.players),
+    isHost: row.hostId === me.id, solo: isSolo(row.players), formats: formatsOf(row.players),
     players: row.players.map((p, seat) => ({ name: p.name, wins: p.wins, ready: p.ready, hasDeck: p.deck !== null, online: online[seat] ?? false })),
     deck: row.status === "waiting" ? mine?.deck ?? null : null,
     table: row.status !== "waiting" && row.state ? duelView(row.state, seats, after) : null,

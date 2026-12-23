@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { DeckSettings, DuelBoard } from "@/games/types";
+import { boardFor } from "@/core/duel-rules";
 import { ThemeButton } from "@/components/theme-button";
 import { Lobby } from "./lobby";
 import { Table } from "./table";
@@ -15,7 +16,7 @@ export function DuelRoom({ token, board, game, tokens, friends, decks }: {
   const { duel, connected, error, act } = useDuel(token);
   const status = !connected ? "Connection lost. Trying again…" : error;
   if (duel && duel !== "gone" && duel.view.table) {
-    return <Table key={duel.view.table.start} duel={duel} table={duel.view.table} board={board} tokens={tokens} status={status} act={act} />;
+    return <Table key={duel.view.table.start} duel={duel} table={duel.view.table} board={boardFor(board, duel.view.formats)} tokens={tokens} status={status} act={act} />;
   }
   return (
     <main className="mx-auto max-w-[90rem] px-4 py-5">

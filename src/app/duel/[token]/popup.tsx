@@ -1,8 +1,9 @@
 "use client";
 
+import type { LucideIcon } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-export interface Item { label: string; run: () => void; main?: boolean; pressed?: boolean }
+export interface Item { label: string; icon?: LucideIcon; run: () => void; main?: boolean }
 export interface Group { name?: string; items: Item[] }
 
 /** A small window by whatever was clicked, or at the bottom on phones. Clicking elsewhere or Escape closes it. */
@@ -35,8 +36,8 @@ export function Menu({ groups, done }: { groups: Group[]; done: () => void }) {
     <div key={i} className="mt-2 first:mt-0">
       {g.name && <h3 className="mb-1 text-xs text-muted">{g.name}</h3>}
       <div className={g.name ? "flex flex-wrap gap-1" : "grid gap-1"}>
-        {g.items.map((item) => (
-          <button key={item.label} type="button" aria-pressed={item.pressed} className={g.name ? "chip" : `btn min-h-9! justify-start! text-left aria-pressed:border-accent aria-pressed:bg-accent/15 ${item.main ? "border-accent!" : ""}`} onClick={() => { done(); item.run(); }}>{item.label}</button>
+        {g.items.map(({ label, icon: Icon, run, main }) => (
+          <button key={label} type="button" className={g.name ? "chip" : `btn min-h-9! justify-start! gap-2.5! text-left ${main ? "border-accent!" : ""}`} onClick={() => { done(); run(); }}>{Icon && <Icon aria-hidden />}{label}</button>
         ))}
       </div>
     </div>
@@ -44,13 +45,13 @@ export function Menu({ groups, done }: { groups: Group[]; done: () => void }) {
 }
 
 /** Asks for a number of cards and then what to do with them. */
-export function Amount({ max, actions, done }: { max: number; actions: { label: string; run: (n: number) => void }[]; done: () => void }) {
+export function Amount({ max, actions, done }: { max: number; actions: { label: string; icon: LucideIcon; run: (n: number) => void }[]; done: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="mt-3 border-t border-line pt-2">
       <label className="flex items-center gap-2 text-xs text-muted">How many<input ref={input} type="number" min={1} max={max} defaultValue={1} inputMode="numeric" className="field min-h-8! w-20 text-ink" /></label>
       <div className="mt-2 flex flex-wrap gap-1">
-        {actions.map((a) => <button key={a.label} type="button" className="chip" onClick={() => { const n = Math.max(1, Math.min(max, Math.trunc(input.current!.valueAsNumber) || 1)); done(); a.run(n); }}>{a.label}</button>)}
+        {actions.map(({ icon: Icon, ...a }) => <button key={a.label} type="button" className="chip" onClick={() => { const n = Math.max(1, Math.min(max, Math.trunc(input.current!.valueAsNumber) || 1)); done(); a.run(n); }}><Icon aria-hidden />{a.label}</button>)}
       </div>
     </div>
   );
@@ -67,18 +68,17 @@ export function StatsForm({ stats, values, done, onSave }: { stats: { id: string
   );
 }
 
-export function TokenForm({ tokens, board, onPut }: { tokens: { id: number; name: string }[]; board: { stats: { id: string; name: string }[]; positions: [string, string] }; onPut: (token: { id: number; turned: boolean; stats: (number | null)[]; theirs: boolean }) => void }) {
+export function TokenForm({ tokens, board, onPut }: { tokens: { id: number; name: string }[]; board: { stats: { id: string; name: string }[]; positions: [string, string] }; onPut: (token: { id: number; turned: boolean; stats: (number | null)[] }) => void }) {
   if (!tokens.length) return <p className="text-muted">There are no tokens in the card list.</p>;
   return (
     <form
       className="grid gap-3"
-      onSubmit={(e) => { e.preventDefault(); const form = new FormData(e.currentTarget); onPut({ id: Number(form.get("token")), turned: form.get("turned") === "1", theirs: form.get("side") === "1", stats: board.stats.map((s) => number(form, s.id)) }); }}
+      onSubmit={(e) => { e.preventDefault(); const form = new FormData(e.currentTarget); onPut({ id: Number(form.get("token")), turned: form.get("turned") === "1", stats: board.stats.map((s) => number(form, s.id)) }); }}
     >
       <label className="label">Token<select name="token" className="field w-full">{tokens.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
       <div className="grid grid-cols-2 gap-2">{board.stats.map((s) => <label key={s.id} className="label">{s.name}<input type="number" name={s.id} defaultValue={0} min={0} className="field w-full" /></label>)}</div>
       <label className="label">Position<select name="turned" className="field w-full">{board.positions.map((p, i) => <option key={p} value={i}>{p}</option>)}</select></label>
-      <label className="label">Side<select name="side" className="field w-full"><option value="0">Yours</option><option value="1">Your opponent&apos;s</option></select></label>
-      <button className="btn-main">Put into play</button>
+      <button className="btn-main">Choose a zone</button>
     </form>
   );
 }

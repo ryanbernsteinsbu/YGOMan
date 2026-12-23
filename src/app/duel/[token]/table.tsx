@@ -1,8 +1,11 @@
 "use client";
 
-import { ArrowLeft, Coins, Dices, Eraser, Flag, Hourglass, RotateCcw, Shuffle, SquarePlus, ThumbsUp, X } from "lucide-react";
+import {
+  ArrowBigDown, ArrowBigUp, ArrowDownToLine, ArrowLeft, ArrowUpToLine, Ban, Coins, Crosshair, Dices, Eraser, Eye, EyeOff, Flag, FolderOpen, Gem, Gift, Hand, HeartCrack, Hourglass, Layers, Layers2, Link2,
+  type LucideIcon, Move, Play, RotateCcw, Shield, Shuffle, Skull, SlidersHorizontal, Sparkles, SquareArrowDown, SquarePlus, StepForward, Sword, Swords, ThumbsUp, Trash2, Volume2, VolumeX, X, Zap,
+} from "lucide-react";
 import Link from "next/link";
-import { type DragEvent, type MouseEvent, type ReactNode, useState } from "react";
+import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useState } from "react";
 import { CardFacts } from "@/app/(app)/decks/[id]/card-tile";
 import { CardImage } from "@/components/card-image";
 import { ThemeButton } from "@/components/theme-button";
@@ -11,32 +14,43 @@ import { type DuelMove, keyOf, other, type Pile, readKey, type Seat, type SeenCa
 import type { DuelBoard, DuelPlay } from "@/games/types";
 import type { Option } from "./duel-room";
 import { Amount, type Group, type Item, Menu, Popup, StatsForm, TokenForm } from "./popup";
-import { Log, PlayerBox } from "./side-panel";
-import { AttackArrow, Back, FieldCard, HandCard, placeOf, SMALL } from "./tiles";
+import { Log, PlayerBox, Signal } from "./side-panel";
+import { Back, Declared, FieldCard, HandCard, placeOf, Riffle, SMALL, stack, Strike } from "./tiles";
 import type { Act, LiveDuel } from "./use-duel";
+import { useSounds } from "./use-sounds";
 import { PileWindow, Shown } from "./windows";
 
 /** While someone chooses a place or a card for something. */
-interface Picking { prompt: string; fits: (key: string, card: SeenCard | null) => boolean; run: (key: string, card: SeenCard | null) => void; extra?: Item }
+interface Picking { prompt: string; fits: (key: string, card: SeenCard | null) => boolean; run: (key: string, card: SeenCard | null) => void }
 interface Pop { n: number; at: DOMRect; title: string; node: ReactNode }
 type Send = Extract<DuelMove, { do: "move" }>;
+
+const PLAY_ICONS: Record<DuelPlay["icon"], LucideIcon> = { summon: ArrowBigUp, attack: Sword, defense: Shield, set: ArrowBigDown, stack: Layers2, link: Link2, activate: Sparkles, scale: Gem, place: SquareArrowDown };
+const PILE_ICONS: Record<Pile, LucideIcon> = { hand: Hand, deck: Shuffle, extra: Layers, grave: Skull, banished: Ban };
+/** Longest time between the two clicks of a double click. */
+const DOUBLE_MS = 500;
 
 const EMPTY = { count: 0, cards: [] as SeenCard[] };
 
 export function Table({ duel, table, board, tokens, status, act }: { duel: LiveDuel; table: TableView; board: DuelBoard; tokens: Option[]; status: string | null; act: Act }) {
   const { view, cards, log } = duel;
   const { seats, solo } = view;
-  const [me, setMe] = useState<Seat>(seats[0] ?? 0);
+  const [me, setMe] = useState<Seat>(solo && !table.alone ? table.active : seats[0] ?? 0);
   const them = other(me);
   const plays = seats.length > 0;
   const over = table.winner !== null;
   const [looked, setLooked] = useState<number | null>(null);
   const [pop, setPop] = useState<Pop | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
+  /** When a click last chose a zone or card. A second click right after it means nothing. */
+  const [pickedAt, setPickedAt] = useState(-DOUBLE_MS);
+  const [menuTimer, setMenuTimer] = useState<ReturnType<typeof setTimeout>>();
   const [open, setOpen] = useState<string | null>(null);
   const [closedShow, setClosedShow] = useState(0);
-  const [chooseZones, setChooseZones] = useStoredFlag("duel-choose-zones");
+  const [muted, setMuted] = useStoredFlag("duel-muted");
   const [shuffleAfter, setShuffleAfter] = useState(true);
+  const [since] = useState(() => log.at(-1)?.n ?? 0);
+  useSounds(log, muted);
 
   const zone = (key: string) => table.zones[key] ?? EMPTY;
   const send = (move: DuelMove, as: Seat = me) => act({ type: "move", as, move });
@@ -63,13 +77,11 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
     return board.plays.flatMap((play, index) => (facts?.group && play.groups.includes(facts.group) && (!play.parts || play.parts.includes(facts.part ?? "")) && !play.notParts?.includes(facts.part ?? "")
       && pile && (!play.from || play.from.includes(pile)) ? [{ play, index }] : []));
   };
-  /** Puts a card on the table: where it was dropped, in the first free zone, or where its player clicks. */
+  /** Puts a card on the table: where it was dropped, or where its player clicks. */
   function place(card: SeenCard, from: string, play: DuelPlay, index: number, to?: string) {
     const put = (key: string) => send({ do: "play", uid: card.uid, play: index, to: key, at: play.onto ? "over" : stacking(from, key) as "over" | "under" | undefined }, card.by);
     if (to) return void put(to);
-    const keys = slotKeys(board, card.by).filter((s) => play.slots.includes(s.slot.kind)).sort((a, b) => play.slots.indexOf(a.slot.kind) - play.slots.indexOf(b.slot.kind)).map((s) => s.key);
-    const first = play.onto ? undefined : keys.find(free);
-    if (first && !chooseZones) return void put(first);
+    const keys = slotKeys(board, card.by).filter((s) => play.slots.includes(s.slot.kind)).map((s) => s.key);
     setPicking({
       prompt: play.onto ? "Choose the monster to put it on" : `Choose a zone: ${play.name}`, run: put,
       fits: (key) => keys.includes(key) && (free(key) ? !play.onto : zone(key).cards[0].by === card.by),
@@ -79,16 +91,16 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
   function sendItems(card: SeenCard, key: string): Item[] {
     const facts = cardOf(card);
     const from = readKey(key).pile;
-    if (card.token) return [{ label: "Remove from play", run: () => void move(card, "grave") }];
+    if (card.token) return [{ label: "Remove from play", icon: Trash2, run: () => void move(card, "grave") }];
     const isExtra = facts?.zone === "extra";
-    const to = (label: string, pile: Pile, more: Partial<Send> = {}): Item[] => (from === pile && pile !== "deck" ? [] : [{ label, run: () => void move(card, pile, more) }]);
+    const to = (label: string, pile: Pile, more: Partial<Send> = {}, icon = PILE_ICONS[pile]): Item[] => (from === pile && pile !== "deck" ? [] : [{ label, icon, run: () => void move(card, pile, more) }]);
     return [
-      ...to(board.piles.grave.name, "grave"), ...to("Banish", "banished"), ...to("Banish face-down", "banished", { up: false }),
+      ...to(board.piles.grave.name, "grave"), ...to("Banish", "banished"), ...to("Banish face-down", "banished", { up: false }, EyeOff),
       ...(isExtra ? to(board.piles.extra.name, "extra") : [
-        ...(from === "deck" ? to("Hand, and show it", "hand", { show: true }) : []), ...to("Hand", "hand"),
-        ...to("Top of deck", "deck", { at: "top" }), ...to("Bottom of deck", "deck", { at: "bottom" }), ...to("Shuffle into deck", "deck", { at: "shuffle" }),
+        ...(from === "deck" ? to("Hand, and show it", "hand", { show: true }, Eye) : []), ...to("Hand", "hand"),
+        ...to("Top of deck", "deck", { at: "top" }, ArrowUpToLine), ...to("Bottom of deck", "deck", { at: "bottom" }, ArrowDownToLine), ...to("Shuffle into deck", "deck", { at: "shuffle" }),
       ]),
-      ...(facts?.part && board.faceUpExtra.includes(facts.part) ? to(`${board.piles.extra.name}, face-up`, "extra", { up: true }) : []),
+      ...to(`${board.piles.extra.name}, face-up`, "extra", { up: true }),
     ];
   }
 
@@ -98,48 +110,47 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
     const { pile, seat } = readKey(key);
     const slot = pile ? undefined : slotOf(key);
     const inPlay = !pile && index === 0;
-    const target: Item = { label: "Target", pressed: table.marks[card.uid] === "target", run: () => void send({ do: "mark", uid: card.uid, mark: "target" }) };
+    const target: Item = { label: card.uid in table.marks ? "Stop targeting" : "Target", icon: Crosshair, run: () => void send({ do: "target", uid: card.uid }) };
     const title = facts?.name ?? "Face-down card";
     if (!mine(card)) { menu(at, title, [{ items: [target] }], <Read card={facts} />); return; }
 
-    const turns = slot && board.turns.includes(slot.kind);
-    const pose = (label: string, how: { up?: boolean; turned?: boolean }, main = false): Item => ({ label, main, run: () => void send({ do: "pose", uid: card.uid, ...how }, card.by) });
+    const turns = slot !== undefined && board.turns.includes(slot.kind);
+    const pose = (label: string, icon: LucideIcon, how: { up?: boolean; turned?: boolean }, main = false): Item => ({ label, icon, main, run: () => void send({ do: "pose", uid: card.uid, ...how }, card.by) });
     const onto = (key: string, c: SeenCard | null) => c !== null && c.by === card.by && c.uid !== card.uid && Boolean(slotOf(key) && board.turns.includes(slotOf(key)!.kind));
     const materials = inPlay ? zone(key).cards.length - 1 : 0;
     const actions: Item[] = [
-      ...(index === 0 || pile ? playsFor(card, key).map(({ play, index: i }, n) => ({ label: play.name, main: n === 0, run: () => place(card, key, play, i) })) : []),
+      ...(index === 0 || pile ? playsFor(card, key).map(({ play, index: i }, n) => ({ label: play.name, icon: PLAY_ICONS[play.icon], main: n === 0, run: () => place(card, key, play, i) })) : []),
       ...(inPlay && turns && card.up ? [
-        { label: "Attack", main: true, run: () => setPicking({
+        { label: "Attack", icon: Swords, main: true, run: () => setPicking({
           prompt: `Choose what ${title} attacks`, fits: (k, c) => c !== null && c.by !== card.by && readKey(k).pile === null, run: (_, c) => void send({ do: "attack", uid: card.uid, target: c!.uid }, card.by),
-          extra: { label: "Attack directly", run: () => void send({ do: "attack", uid: card.uid, target: null }, card.by) },
         }) },
-        pose(`Change to ${board.positions[Number(!card.turned)]}`, { turned: !card.turned }),
-        pose("Turn face-down", { up: false, turned: true }),
+        { label: "Attack directly", icon: HeartCrack, run: () => void send({ do: "attack", uid: card.uid, target: null }, card.by) },
+        pose(`Change to ${board.positions[Number(!card.turned)]}`, card.turned ? Sword : Shield, { turned: !card.turned }),
+        pose("Set", ArrowBigDown, { up: false, turned: true }),
       ] : []),
-      ...(inPlay && turns && !card.up ? [pose(`Flip into ${board.positions[0]}`, { up: true, turned: false }, true), pose("Turn face-up", { up: true })] : []),
-      ...(inPlay && !turns ? [card.up ? pose("Turn face-down", { up: false }) : pose("Turn face-up and activate", { up: true }, true)] : []),
-      ...(pile !== "deck" ? [{ label: "Activate effect", pressed: table.marks[card.uid] === "effect", run: () => void send({ do: "mark", uid: card.uid, mark: "effect" as const }, card.by) }] : []),
+      ...(inPlay && turns && !card.up ? [pose(`Flip into ${board.positions[0]}`, Sword, { up: true, turned: false }, true), pose("Turn face-up", Eye, { up: true })] : []),
+      ...(inPlay && !turns ? [card.up ? pose("Set", ArrowBigDown, { up: false }) : pose("Turn face-up and activate", Sparkles, { up: true }, true)] : []),
+      ...(pile !== "deck" ? [{ label: "Declare effect", icon: Zap, run: () => { setOpen(null); void send({ do: "effect", uid: card.uid }, card.by); } }] : []),
       ...(pile !== "deck" ? [target] : []),
-      ...(!card.up && pile !== "grave" && !solo ? [{ label: "Show to opponent", run: () => void send({ do: "show", uids: [card.uid] }, card.by) }] : []),
-      ...(materials > 0 ? [{ label: `Materials (${materials})`, run: () => setOpen(key) }] : []),
+      ...(!card.up && pile !== "grave" && !solo ? [{ label: "Show to opponent", icon: Eye, run: () => void send({ do: "show", uids: [card.uid] }, card.by) }] : []),
+      ...(materials > 0 ? [{ label: `Materials (${materials})`, icon: Layers, run: () => setOpen(key) }] : []),
       {
-        label: inPlay ? "Move" : "Put in any zone", run: () => setPicking({
+        label: inPlay ? "Move" : "Put in any zone", icon: Move, run: () => setPicking({
           prompt: `Choose a zone for ${title}. On your opponent's side, it becomes theirs.`,
           fits: (k, c) => !readKey(k).pile && k !== key && (c === null || c.by === card.by), run: (k) => void move(card, k, { at: stacking(key, k) }),
         }),
       },
-      ...(inPlay && !solo && seat !== null ? [{ label: "Give to opponent", run: () => {
-        const to = slotKeys(board, other(card.by)).find((s) => s.slot.kind === slot!.kind && free(s.key));
-        if (to) void move(card, to.key);
-      } }] : []),
-      ...(card.token ? [] : [{ label: "Use as material for…", run: () => setPicking({ prompt: `Choose the monster that gets ${title}`, fits: onto, run: (k) => void move(card, k, { at: "under" }) }) }]),
+      ...(inPlay && !solo && seat !== null ? [{ label: "Give to opponent", icon: Gift, run: () => setPicking({
+        prompt: `Choose your opponent's zone for ${title}`, fits: (k, c) => c === null && readKey(k).seat === other(card.by) && board.turns.includes(slotOf(k)!.kind) === turns, run: (k) => void move(card, k),
+      }) }] : []),
+      ...(card.token ? [] : [{ label: "Use as material for…", icon: Layers2, run: () => setPicking({ prompt: `Choose the monster that gets ${title}`, fits: onto, run: (k) => void move(card, k, { at: "under" }) }) }]),
     ];
     const count = (by: number) => () => void send({ do: "counter", uid: card.uid, by }, card.by);
     menu(at, title, [
       { items: actions },
       { name: "Send to", items: sendItems(card, key) },
       ...(inPlay ? [{ name: `Counters: ${card.counters}`, items: [{ label: "+1", run: count(1) }, { label: "−1", run: count(-1) }, { label: "+3", run: count(3) }, { label: "Clear", run: count(-card.counters) }] }] : []),
-      ...(inPlay && facts?.group !== "Spell" ? [{ name: "Stats", items: [{ label: `Change ${board.stats.map((s) => s.name).join(" / ")}`, run: () => popup(at, title,
+      ...(inPlay && facts?.group !== "Spell" ? [{ name: "Stats", items: [{ label: `Change ${board.stats.map((s) => s.name).join(" / ")}`, icon: SlidersHorizontal, run: () => popup(at, title,
         <StatsForm stats={board.stats} values={board.stats.map((s, i) => card.stats?.[i] ?? facts?.values[s.id] ?? null)} done={closePop} onSave={(stats) => void send({ do: "stats", uid: card.uid, stats: stats.map((n, i) => (n === (facts?.values[board.stats[i].id] ?? null) ? null : n)) }, card.by)} />) }] }] : []),
     ], <Read card={facts} />);
   }
@@ -153,34 +164,46 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
     const go = (m: DuelMove) => () => void send(m, seat);
     if (pile === "deck") {
       menu(at, board.piles.deck.name, [{ items: [
-        { label: "Draw", main: true, run: go({ do: "draw", n: 1 }) }, { label: "Look through it", run: () => { setShuffleAfter(true); void send({ do: "look", n: null }, seat); } }, { label: "Shuffle", run: go({ do: "shuffle", pile: "deck" }) },
+        { label: "Draw", icon: Hand, main: true, run: go({ do: "draw", n: 1 }) }, { label: "Look through it", icon: FolderOpen, run: () => { setShuffleAfter(true); void send({ do: "look", n: null }, seat); } }, { label: "Shuffle", icon: Shuffle, run: go({ do: "shuffle", pile: "deck" }) },
       ] }], <Amount max={Math.min(60, Math.max(1, count))} done={closePop} actions={[
-        { label: "Draw them", run: (n) => void send({ do: "draw", n }, seat) },
-        { label: `Send to ${board.piles.grave.name}`, run: (n) => void send({ do: "top", n, to: "grave", up: true }, seat) },
-        { label: "Banish", run: (n) => void send({ do: "top", n, to: "banished", up: true }, seat) },
-        { label: "Banish face-down", run: (n) => void send({ do: "top", n, to: "banished", up: false }, seat) },
-        { label: "Look at them", run: (n) => { setShuffleAfter(false); void send({ do: "look", n }, seat); } },
-        { label: "Show them", run: (n) => void send({ do: "showTop", n }, seat) },
+        { label: "Draw them", icon: Hand, run: (n) => void send({ do: "draw", n }, seat) },
+        { label: `Send to ${board.piles.grave.name}`, icon: Skull, run: (n) => void send({ do: "top", n, to: "grave", up: true }, seat) },
+        { label: "Banish", icon: Ban, run: (n) => void send({ do: "top", n, to: "banished", up: true }, seat) },
+        { label: "Banish face-down", icon: EyeOff, run: (n) => void send({ do: "top", n, to: "banished", up: false }, seat) },
+        { label: "Look at them", icon: FolderOpen, run: (n) => { setShuffleAfter(false); void send({ do: "look", n }, seat); } },
+        { label: "Show them", icon: Eye, run: (n) => void send({ do: "showTop", n }, seat) },
       ]} />);
     } else if (pile === "extra") {
       menu(at, board.piles.extra.name, [{ items: [
-        { label: "Open", main: true, run: () => setOpen(key) }, ...(solo || !list.length ? [] : [{ label: "Show to opponent", run: go({ do: "show", uids: list.map((c) => c.uid) }) }]),
-      ] }], list.some((c) => !c.up) && <Amount max={list.filter((c) => !c.up).length} done={closePop} actions={[{ label: "Banish random, face-down", run: (n) => void send({ do: "random", seat, pile: "extra", n, to: "banished", up: false }, seat) }]} />);
+        { label: "Open", icon: FolderOpen, main: true, run: () => setOpen(key) }, ...(solo || !list.length ? [] : [{ label: "Show to opponent", icon: Eye, run: go({ do: "show", uids: list.map((c) => c.uid) }) }]),
+      ] }], list.some((c) => !c.up) && <Amount max={list.filter((c) => !c.up).length} done={closePop} actions={[{ label: "Banish random, face-down", icon: EyeOff, run: (n) => void send({ do: "random", seat, pile: "extra", n, to: "banished", up: false }, seat) }]} />);
     } else {
       const uids = list.map((c) => c.uid);
       if (!uids.length) return;
       menu(at, "Your whole hand", [{ items: [
-        { label: "Shuffle", run: go({ do: "shuffle", pile: "hand" }) }, ...(solo ? [] : [{ label: "Show to opponent", run: go({ do: "show", uids }) }]),
-        { label: `Send all to ${board.piles.grave.name}`, run: go({ do: "move", uids, to: "grave" }) }, { label: "Banish all", run: go({ do: "move", uids, to: "banished" }) },
-        { label: "Shuffle all into deck", run: go({ do: "move", uids, to: "deck", at: "shuffle" }) },
-      ] }], <Amount max={uids.length} done={closePop} actions={[{ label: "Discard at random", run: (n) => void send({ do: "random", seat, pile: "hand", n, to: "grave" }, seat) }]} />);
+        { label: "Shuffle", icon: Shuffle, run: go({ do: "shuffle", pile: "hand" }) }, ...(solo ? [] : [{ label: "Show to opponent", icon: Eye, run: go({ do: "show", uids }) }]),
+        { label: `Send all to ${board.piles.grave.name}`, icon: Skull, run: go({ do: "move", uids, to: "grave" }) }, { label: "Banish all", icon: Ban, run: go({ do: "move", uids, to: "banished" }) },
+        { label: "Shuffle all into deck", icon: Shuffle, run: go({ do: "move", uids, to: "deck", at: "shuffle" }) },
+      ] }], <Amount max={uids.length} done={closePop} actions={[{ label: "Discard at random", icon: Dices, run: (n) => void send({ do: "random", seat, pile: "hand", n, to: "grave" }, seat) }]} />);
     }
   }
 
+  function pick(e: MouseEvent<HTMLElement>, key: string, card: SeenCard | null) {
+    if (!picking?.fits(key, card)) return;
+    setPickedAt(e.timeStamp);
+    setPicking(null);
+    picking.run(key, card);
+  }
   function clickCard(e: MouseEvent<HTMLElement>, card: SeenCard, key: string, index: number) {
-    if (picking) { if (picking.fits(key, card)) { setPicking(null); picking.run(key, card); } return; }
+    if (picking) { pick(e, key, card); return; }
+    if (e.detail > 1 && e.timeStamp - pickedAt < DOUBLE_MS) return;
+    clearTimeout(menuTimer);
+    if (e.detail === 2) { closePop(); if (ready && readKey(key).pile !== "deck") void send({ do: "target", uid: card.uid }); return; }
     look(card.id);
-    cardMenu(e.currentTarget.getBoundingClientRect(), card, key, index);
+    const box = e.currentTarget.getBoundingClientRect();
+    const show = () => cardMenu(box, card, key, index);
+    // On small screens the menu would cover the card and catch the second tap.
+    if (window.innerWidth < 640) setMenuTimer(setTimeout(show, 250)); else show();
   }
 
   // --- Dragging ---
@@ -195,7 +218,7 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
     if (pile === "deck" && cardOf(card)?.zone !== "extra" && !card.token) { menu(at, `Put ${cardOf(card)?.name ?? "it"} in the deck`, [{ items: sendItems(card, from.key).filter((i) => /deck/.test(i.label)) }]); return; }
     if (pile) { void move(card, pile, pile === "extra" && cardOf(card)?.zone !== "extra" ? { up: true } : {}); return; }
     const options = seat === null || seat === card.by ? playsFor(card, from.key).filter(({ play }) => play.slots.includes(slotOf(key)!.kind) && (!play.onto || !free(key))) : [];
-    if (options.length > 1) menu(at, cardOf(card)?.name ?? "Card", [{ items: options.map(({ play, index }, n) => ({ label: play.name, main: n === 0, run: () => place(card, from.key, play, index, key) })) }]);
+    if (options.length > 1) menu(at, cardOf(card)?.name ?? "Card", [{ items: options.map(({ play, index }, n) => ({ label: play.name, icon: PLAY_ICONS[play.icon], main: n === 0, run: () => place(card, from.key, play, index, key) })) }]);
     else if (options.length) place(card, from.key, options[0].play, options[0].index, key);
     else void move(card, key, { at: stacking(from.key, key) });
   }
@@ -204,8 +227,9 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
   // --- The board ---
   const at = (place: { col: number; row: number }) => ({ gridColumn: place.col + 1, gridRow: place.row + 1 });
   const locate = (key: string) => { const { seat, pile } = readKey(key); return placeOf(board, pile && pile !== "hand" ? board.piles[pile] : slotOf(key)!, seat === null ? me === 1 : seat !== me); };
-  const attacker = table.attack && find(table.attack.from);
-  const attacked = table.attack?.to != null ? find(table.attack.to) : null;
+  // Each plays once when it is first shown and stays invisible after that, so the last few can simply stay here.
+  const effects = log.flatMap((entry) => (entry.n > since && entry.effect && "at" in entry.effect && !(entry.effect.do === "shuffle" && readKey(entry.effect.at).pile === "hand") ? [{ entry, effect: entry.effect }] : [])).slice(-4);
+  const okOf = (seat: Seat) => { const last = log.findLast((e) => e.by === seat && (e.effect?.do === "ok" || e.effect?.do === "thinking")); return last?.effect?.do === "ok" && last.n > since ? last.n : null; };
 
   function slotCell(key: string, name: string) {
     const [card, ...materials] = zone(key).cards;
@@ -218,10 +242,10 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
       >
         {card ? (
           <FieldCard
-            card={card} materials={materials} cards={cards} board={board} mark={table.marks[card.uid]} fights={table.attack?.from === card.uid} mine={card.by === me} stats={board.turns.includes(slotOf(key)!.kind)}
+            card={card} materials={materials} cards={cards} board={board} target={card.uid in table.marks} mine={card.by === me} stats={board.turns.includes(slotOf(key)!.kind)}
             draggable={mine(card)} onOpen={(e) => clickCard(e, card, key, 0)} onLook={() => look(card.id)} onDragStart={drag(card.uid)}
           />
-        ) : fits ? <button className="size-full cursor-pointer rounded-lg text-xs text-accent" onClick={() => { setPicking(null); picking!.run(key, null); }}>{name}</button>
+        ) : fits ? <button className="size-full cursor-pointer rounded-lg text-xs text-accent" onClick={(e) => pick(e, key, null)}>{name}</button>
           : <span aria-hidden className="px-1 text-center text-[0.6rem] leading-tight text-muted/60 max-sm:hidden">{name.replace(/ \d$/, "")}</span>}
       </div>
     );
@@ -234,7 +258,7 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
     return (
       <div key={key} style={at(locate(key))} {...dropProps(key)} className="relative m-[2%] grid place-items-center rounded-lg border border-dashed border-line">
         <button className="grid size-full cursor-pointer place-items-center disabled:cursor-default" aria-label={`${seat === me ? "Your" : "Opponent's"} ${pileName(pile)}, ${count} cards`} onPointerEnter={() => { if (showsTop) look(top.id); }} onClick={(e) => (picking ? undefined : pileMenu(e.currentTarget.getBoundingClientRect(), seat, pile))}>
-          {count > 0 && (showsTop && top.id !== null && top.up ? <CardImage cardId={top.id} sizes={SMALL} className="w-(--cw)" /> : <Back className="w-(--cw)" />)}
+          {count > 0 && <span className="w-(--cw)" style={stack(count)}>{showsTop && top.id !== null && top.up ? <CardImage cardId={top.id} sizes={SMALL} /> : <Back />}</span>}
           {!count && <span className="px-1 text-center text-[0.6rem] leading-tight text-muted/60">{pileName(pile)}</span>}
         </button>
         {count > 0 && <span className="pointer-events-none absolute right-0 bottom-0 rounded bg-black/80 px-1 text-xs font-bold text-white tabular-nums">{count}</span>}
@@ -247,19 +271,22 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
     const { cards: list } = zone(key);
     const own = seats.includes(seat);
     return (
-      <div className="flex w-full items-center justify-center gap-2" {...dropProps(key)}>
+      <div className="flex w-full items-end gap-2" {...dropProps(key)}>
+        {seat === me && own && <button className="btn min-h-9! shrink-0 px-2.5!" title="Shuffle your hand" aria-label="Shuffle your hand" disabled={!ready || !list.length} onClick={() => send({ do: "shuffle", pile: "hand" })}><Shuffle /></button>}
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
         <ul aria-label={seat === me ? "Your hand" : "Opponent's hand"} className={`flex min-w-0 justify-center gap-0.5 ${seat === me ? "h-[calc(var(--h)*1.1)]" : "h-[calc(var(--h)*0.6)]"}`}>
           {list.map((c, i) => (
-            <li key={c.uid} className={`relative min-w-0 last:shrink-0 hover:z-10 ${seat === me ? "w-[calc(var(--h)*0.755)] transition-transform hover:-translate-y-2" : "w-[calc(var(--h)*0.41)]"}`}>
+            <li key={c.uid} style={{ "--from": `${((list.length - 1) / 2 - i) * 100}%` } as CSSProperties} className={`fx-deal relative min-w-0 last:shrink-0 hover:z-10 ${seat === me ? "w-[calc(var(--h)*0.755)] transition-transform hover:-translate-y-2" : "w-[calc(var(--h)*0.41)]"}`}>
               <HandCard
-                card={c} cards={cards} mark={table.marks[c.uid]} draggable={mine(c)} className={seat === me ? "w-[calc(var(--h)*0.755)]" : "w-[calc(var(--h)*0.41)]"}
+                card={c} cards={cards} target={c.uid in table.marks} draggable={mine(c)} className={seat === me ? "w-[calc(var(--h)*0.755)]" : "w-[calc(var(--h)*0.41)]"}
                 onOpen={(e) => clickCard(e, c, key, i)} onLook={() => look(c.id)} onDragStart={drag(c.uid)}
               />
             </li>
           ))}
         </ul>
         {own && list.length > 0 ? <button className="chip shrink-0" onClick={(e) => pileMenu(e.currentTarget.getBoundingClientRect(), seat, "hand")}>All {list.length}</button>
-          : !own && list.length > 0 && plays && !over && <button className="chip shrink-0" title="Picks a random card in their hand" onClick={() => send({ do: "random", seat, pile: "hand", n: 1 })}>Random</button>}
+          : !own && list.length > 0 && plays && !over && <button className="chip shrink-0" title="Picks a random card in their hand" onClick={() => send({ do: "random", seat, pile: "hand", n: 1 })}><Dices />Random</button>}
+        </div>
       </div>
     );
   }
@@ -270,7 +297,7 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
   const player = (seat: Seat) => (table.alone && seat !== seats[0] ? null : (
     <PlayerBox
       key={seat} name={names[seat]} wins={view.players[seat]?.wins ?? 0} online={solo || (view.players[seat]?.online ?? false)} life={table.life[seat]} lifeName={board.lifeName}
-      active={table.turn > 0 && table.active === seat} signal={table.signals[seat]} canChange={ready} onLife={(by) => void send({ do: "life", seat, by })}
+      active={table.turn > 0 && table.active === seat} thinking={table.thinking[seat]} ok={okOf(seat)} canChange={ready} onLife={(by) => void send({ do: "life", seat, by })}
     />
   ));
   const deckKey = seats.map((seat) => (table.looking[seat] ? keyOf(seat, "deck") : null)).find(Boolean);
@@ -278,7 +305,6 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
   const opened = windowKey ? readKey(windowKey) : null;
   const inWindow = !windowKey ? [] : opened!.pile ? zone(windowKey).cards : zone(windowKey).cards.slice(1);
   const closeWindow = () => { if (deckKey) void send({ do: "unlook", shuffle: shuffleAfter }, readKey(deckKey).seat!); else setOpen(null); };
-  const signal = (s: "thinking" | "ok") => send({ do: "signal", signal: table.signals[me] === s ? null : s });
   const facts = looked === null ? undefined : cards[looked];
   const tool = "btn min-h-9! px-2.5!";
 
@@ -289,22 +315,26 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
       <h1 className="sr-only">Duel</h1>
       <aside className="flex min-h-0 flex-col gap-2 max-lg:order-1" aria-label="Card">
         <div className="flex items-center justify-between"><Link className="btn min-h-9!" href="/duel"><ArrowLeft />Duels</Link>
-          <p className="text-sm tabular-nums lg:hidden">{!table.alone && <>{names[them]} <b>{table.life[them]}</b> · </>}{names[me]} <b>{table.life[me]}</b></p><ThemeButton /></div>
+          <p className="flex items-center gap-1 text-sm tabular-nums lg:hidden">{!table.alone && <><Signal thinking={table.thinking[them]} ok={okOf(them)} />{names[them]} <b>{table.life[them]}</b> · </>}<Signal thinking={table.thinking[me]} ok={okOf(me)} />{names[me]} <b>{table.life[me]}</b></p>
+          <span className="flex gap-1"><button className="btn px-2.5!" title={muted ? "Turn sounds on" : "Turn sounds off"} aria-label="Sounds" aria-pressed={!muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button><ThemeButton /></span></div>
         <div className="panel min-h-0 flex-1 overflow-y-auto p-2.5 text-sm max-lg:hidden">
           {facts ? <><CardImage cardId={facts.id} size="full" className="mx-auto mb-2 w-full max-w-52" /><CardFacts card={facts} format={null} /></> : <p className="text-muted">Point at a card to read it. Click it to play or move it, or drag it where it should go.</p>}
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-col items-center justify-between gap-1 max-lg:order-3">
+      <div className="relative flex min-w-0 touch-manipulation flex-col items-center justify-between gap-1 max-lg:order-3">
+        {effects.map(({ entry, effect: { at } }) => readKey(at).pile === "hand" && <Declared key={entry.n} entry={entry} className={`absolute inset-x-0 h-[calc(var(--h)*1.1)] ${readKey(at).seat === me ? "bottom-[calc(var(--h)*0.25)]" : "top-[calc(var(--h)*0.3)]"}`} />)}
         {!table.alone && hand(them)}
         <div className="relative grid grid-cols-[repeat(7,var(--w))] grid-rows-[repeat(5,var(--h))]">
           {([them, me] as const).flatMap((seat) => (table.alone && seat !== seats[0] ? [] : (["deck", "extra", "grave", "banished"] as const).map((pile) => pileCell(seat, pile))))}
           {slotKeys(board, me, true).map(({ key, slot }) => slotCell(key, slot.name))}
-          {attacker && <AttackArrow board={board} from={locate(attacker.key)} to={attacked ? locate(attacked.key) : { col: (board.columns - 1) / 2, row: attacker.card.by === me ? -0.4 : board.rows - 0.6 }} />}
+          {effects.map(({ entry, effect }) => (effect.do === "attack" ? <Strike key={entry.n} n={entry.n} board={board} from={locate(effect.at)} to={effect.to ? locate(effect.to) : { col: (board.columns - 1) / 2, row: entry.by === me ? -0.4 : board.rows - 0.6 }} />
+            : effect.do === "shuffle" ? <Riffle key={entry.n} at={locate(effect.at)} />
+              : readKey(effect.at).pile !== "hand" && <Declared key={entry.n} entry={entry} style={at(locate(effect.at))} />))}
           {table.turn === 0 && !over && (
             <div className="absolute inset-0 z-20 m-auto grid h-fit w-fit max-w-[90%] gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
               {seats.includes(table.chooser)
-                ? <><p className="font-semibold">{solo ? "Do you want to go first?" : "You choose who goes first."}</p><div className="flex justify-center gap-2"><button className="btn-main" onClick={() => send({ do: "first", first: true }, table.chooser)}>Go first</button><button className="btn" onClick={() => send({ do: "first", first: false }, table.chooser)}>Go second</button></div></>
+                ? <><p className="font-semibold">{solo ? "Do you want to go first?" : "You choose who goes first."}</p><div className="flex justify-center gap-2"><button className="btn-main" onClick={() => send({ do: "first", first: true }, table.chooser)}>Go first</button><button className="btn" onClick={() => { void send({ do: "first", first: false }, table.chooser); if (solo && !table.alone) setMe(other(table.chooser)); }}>Go second</button></div></>
                 : <p>{names[table.chooser]} is choosing who goes first.</p>}
             </div>
           )}
@@ -319,15 +349,14 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
         <div className="flex min-h-10 w-full flex-wrap items-center justify-center gap-1">
           {picking ? (
             <div role="status" className="flex flex-wrap items-center justify-center gap-2 rounded-lg bg-accent/15 px-3 py-1 text-sm"><b>{picking.prompt}</b>
-              {picking.extra && <button className="btn min-h-8!" onClick={() => { setPicking(null); picking.extra!.run(); }}>{picking.extra.label}</button>}
               <button className="btn min-h-8!" onClick={() => setPicking(null)}><X />Cancel</button>
             </div>
           ) : (
             <>
               <span className="mr-1 text-sm text-muted tabular-nums">Turn {table.turn}</span>
               {board.phases.map((p, i) => <button key={p.short} className="chip min-h-8! px-2.5! disabled:aria-pressed:opacity-100" title={p.name} aria-label={p.name} aria-pressed={table.phase === i && table.turn > 0} disabled={!ready || turnSeat === null} onClick={() => send({ do: "phase", phase: i }, turnSeat!)}>{p.short}</button>)}
-              <button className="btn-main min-h-8!" disabled={!ready || turnSeat === null} onClick={() => { const next = table.alone ? turnSeat! : other(turnSeat!); void send({ do: "end" }, turnSeat!); if (solo) setMe(next); }}>End turn</button>
-              {ready && <button className="btn min-h-8!" onClick={() => send({ do: "draw", n: 1 })}>Draw</button>}
+              {turnSeat !== null && !table.started ? <button className="btn-main min-h-8!" disabled={!ready} onClick={() => send({ do: "start" }, turnSeat)}><Play />Start turn</button>
+                : <button className="btn-main min-h-8!" disabled={!ready || turnSeat === null} onClick={() => { const next = table.alone ? turnSeat! : other(turnSeat!); void send({ do: "end" }, turnSeat!); if (solo) setMe(next); }}><StepForward />End turn</button>}
             </>
           )}
         </div>
@@ -342,18 +371,16 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
           <div className="flex flex-wrap gap-1 text-sm">
             <button className={tool} title="Roll a die" aria-label="Roll a die" onClick={() => send({ do: "roll", what: "die" })}><Dices /></button>
             <button className={tool} title="Flip a coin" aria-label="Flip a coin" onClick={() => send({ do: "roll", what: "coin" })}><Coins /></button>
-            <button className={tool} title="Put a token into play" aria-label="Token" onClick={(e) => popup(e.currentTarget.getBoundingClientRect(), "Token", <TokenForm tokens={tokens} board={board} onPut={({ theirs, ...token }) => {
-              const to = slotKeys(board, theirs ? them : me).find((s) => board.turns.includes(s.slot.kind) && !s.slot.shared && free(s.key));
+            <button className={tool} title="Put a token into play" aria-label="Token" onClick={(e) => popup(e.currentTarget.getBoundingClientRect(), "Token", <TokenForm tokens={tokens} board={board} onPut={(token) => {
               closePop();
-              if (to) void send({ do: "token", to: to.key, ...token });
+              setPicking({ prompt: "Choose a zone for the token, on either side", fits: (key, c) => c === null && board.turns.includes(slotOf(key)!.kind), run: (to) => void send({ do: "token", to, ...token }) });
             }} />)}><SquarePlus /></button>
-            <button className={tool} title="Clear targets, effects and the attack arrow" aria-label="Clear marks" onClick={() => send({ do: "clear" })}><Eraser /></button>
-            {!solo && <button className={`${tool} aria-pressed:border-accent aria-pressed:bg-accent/15`} aria-pressed={table.signals[me] === "thinking"} onClick={() => signal("thinking")}><Hourglass />Thinking</button>}
-            {!solo && <button className={`${tool} aria-pressed:border-accent aria-pressed:bg-accent/15`} aria-pressed={table.signals[me] === "ok"} onClick={() => signal("ok")}><ThumbsUp />OK</button>}
+            <button className={tool} title="Clear all targets" aria-label="Clear targets" onClick={() => send({ do: "clear" })}><Eraser /></button>
+            {!solo && <button className={`${tool} aria-pressed:border-accent aria-pressed:bg-accent/15`} aria-pressed={table.thinking[me]} onClick={() => send({ do: "thinking", on: !table.thinking[me] })}><Hourglass />Thinking</button>}
+            {!solo && <button className={tool} onClick={() => send({ do: "ok" })}><ThumbsUp />OK</button>}
             {solo && !table.alone && <button className={tool} onClick={() => { setMe(them); setPicking(null); }}><Shuffle />Switch sides</button>}
             {solo ? <button className={tool} onClick={() => window.confirm("Start again with new hands?") && act({ type: "again" })}><RotateCcw />Restart</button>
               : <button className={tool} onClick={() => window.confirm("Give up this game?") && send({ do: "concede" })}><Flag />Give up</button>}
-            <label className="flex w-full items-center gap-2 px-1 pt-1"><input type="checkbox" className="size-4 accent-accent" checked={chooseZones} onChange={(e) => setChooseZones(e.target.checked)} />Let me choose zones</label>
           </div>
         )}
         {!plays && <p className="text-sm text-muted">You&apos;re watching. Hands and face-down cards stay hidden.</p>}
@@ -362,15 +389,15 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
 
       {windowKey && opened && (
         <PileWindow
-          key={windowKey} hidden={picking !== null} cards={cards} list={inWindow} canDrag={ready} onClose={closeWindow}
+          key={windowKey} hidden={picking !== null} cards={cards} list={inWindow} marks={table.marks} unseen={opened.pile === "extra" ? zone(windowKey).count - inWindow.length : 0} canDrag={ready} onClose={closeWindow}
           title={opened.pile ? `${opened.seat === me ? "Your" : `${names[opened.seat!]}'s`} ${pileName(opened.pile)}` : "Materials"}
           onOpen={(e, card) => clickCard(e, card, windowKey, zone(windowKey).cards.findIndex((c) => c.uid === card.uid))} onLook={look} onDrag={(e, card) => drag(card.uid)(e)}
         >
           {deckKey && <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-accent" checked={shuffleAfter} onChange={(e) => setShuffleAfter(e.target.checked)} />Shuffle when I close it</label>}
           {(opened.pile === "grave" || opened.pile === "banished") && ready && seats.includes(opened.seat!) && inWindow.length > 0 && (
             <>
-              {opened.pile === "grave" && <button className="btn min-h-8!" onClick={() => send({ do: "move", uids: inWindow.map((c) => c.uid), to: "banished" }, opened.seat!)}>Banish all</button>}
-              <button className="btn min-h-8!" onClick={() => send({ do: "move", uids: inWindow.map((c) => c.uid), to: "deck", at: "shuffle" }, opened.seat!)}>Shuffle all into deck</button>
+              {opened.pile === "grave" && <button className="btn min-h-8!" onClick={() => send({ do: "move", uids: inWindow.map((c) => c.uid), to: "banished" }, opened.seat!)}><Ban />Banish all</button>}
+              <button className="btn min-h-8!" onClick={() => send({ do: "move", uids: inWindow.map((c) => c.uid), to: "deck", at: "shuffle" }, opened.seat!)}><Shuffle />Shuffle all into deck</button>
             </>
           )}
         </PileWindow>

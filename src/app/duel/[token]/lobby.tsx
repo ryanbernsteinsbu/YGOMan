@@ -37,7 +37,7 @@ export function Lobby({ view, cards, game, friends, decks, act }: { view: RoomVi
           <section className="panel grid gap-3 p-4">
             <h2 className="font-semibold">Invite someone</h2>
             <button className="btn justify-self-start" onClick={async () => { await saveListText(window.location.href, "", null); setCopied(true); }}>{copied ? <Check /> : <LinkIcon />}{copied ? "Link copied" : "Copy link"}</button>
-            <p className="text-sm text-muted">Anyone with an account and the link can join, or watch once it&apos;s full.</p>
+            <p className="text-sm text-muted">Anyone with the link can join, or watch once it&apos;s full. Without an account they are asked to sign up first.</p>
             {free.length > 0 && <div className="flex flex-wrap gap-2">{free.map((f) => <button key={f.id} className="btn" onClick={() => act({ type: "invite", userId: f.id })}><UserPlus />Invite {f.name}</button>)}</div>}
           </section>
         )}

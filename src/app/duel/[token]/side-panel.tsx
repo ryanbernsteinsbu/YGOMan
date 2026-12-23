@@ -1,24 +1,28 @@
 "use client";
 
-import { Check, Hourglass, Send } from "lucide-react";
+import { Hourglass, Send, ThumbsUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Cards } from "@/core/deck-rules";
-import type { SeenEntry, Signal } from "@/core/duel-rules";
+import type { SeenEntry } from "@/core/duel-rules";
+
+/** What a player says without words. Thinking stays until they are done, and each OK shows once. */
+export const Signal = ({ thinking, ok }: { thinking: boolean; ok: number | null }) => (thinking ? <Hourglass aria-label="Thinking" className="size-10 shrink-0 animate-pulse text-accent" />
+  : ok !== null && <ThumbsUp key={ok} aria-label="OK" className="fx-ok h-10 shrink-0 text-accent" />);
 
 /** One player's name, life points and what they are signalling. */
-export function PlayerBox({ name, wins, online, life, lifeName, active, signal, canChange, onLife }: {
-  name: string; wins: number; online: boolean; life: number; lifeName: string; active: boolean; signal: Signal; canChange: boolean; onLife: (by: number) => void;
+export function PlayerBox({ name, wins, online, life, lifeName, active, thinking, ok, canChange, onLife }: {
+  name: string; wins: number; online: boolean; life: number; lifeName: string; active: boolean; thinking: boolean; ok: number | null; canChange: boolean; onLife: (by: number) => void;
 }) {
   const [amount, setAmount] = useState("");
   const n = Math.abs(Math.trunc(Number(amount))) || 0;
   const change = (by: number) => { onLife(by); setAmount(""); };
   return (
     <section aria-label={name} className={`panel p-2.5 ${active ? "border-accent" : ""}`}>
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex min-h-10 items-center gap-2">
         <h2 className="min-w-0 truncate font-semibold">{name}<span className="text-xs font-normal text-muted">{wins > 0 && ` · ${wins} won`}{!online && " · Away"}</span></h2>
-        <p className="shrink-0 text-2xl font-bold tabular-nums" aria-label={`${life} ${lifeName}`}>{life}<span className="ml-1 text-xs font-normal text-muted">{lifeName}</span></p>
+        <span role="status" className="flex shrink-0"><Signal thinking={thinking} ok={ok} /></span>
+        <p className="ml-auto shrink-0 text-2xl font-bold tabular-nums" aria-label={`${life} ${lifeName}`}>{life}<span className="ml-1 text-xs font-normal text-muted">{lifeName}</span></p>
       </div>
-      {signal && <p role="status" className="flex items-center gap-1 text-sm text-accent [&>svg]:size-4">{signal === "thinking" ? <><Hourglass />Thinking…</> : <><Check />OK, go on</>}</p>}
       {canChange && (
         <form className="mt-1.5 flex gap-1" onSubmit={(e) => { e.preventDefault(); if (n) change(-n); }}>
           <input aria-label={`${lifeName} to add or take from ${name}`} inputMode="numeric" placeholder="1000" className="field min-h-8! w-full min-w-0 py-0! text-sm" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, "").slice(0, 6))} />
@@ -50,7 +54,7 @@ export function Log({ log, names, cards, canTalk, onLook, onSay }: { log: SeenEn
   return (
     <section aria-label="Log and chat" className="panel flex min-h-0 flex-1 flex-col p-2.5 max-lg:h-80 max-lg:flex-none">
       <div ref={list} role="log" className="grid min-h-0 flex-1 content-start gap-1 overflow-y-auto text-[0.8rem] leading-snug">
-        {log.map((entry) => <Line key={entry.n} entry={entry} names={names} cards={cards} onLook={onLook} />)}
+        {log.filter((entry, i) => entry.effect?.do !== "shuffle" || entry.text !== log[i + 1]?.text || entry.by !== log[i + 1].by).map((entry) => <Line key={entry.n} entry={entry} names={names} cards={cards} onLook={onLook} />)}
       </div>
       {canTalk && (
         <form className="mt-2 flex gap-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onSay(text); setText(""); } }}>

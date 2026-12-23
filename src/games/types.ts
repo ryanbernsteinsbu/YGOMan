@@ -110,6 +110,7 @@ export interface ListFormat {
 /** One way to put a card on the table. Plain data, like the rest of the board. */
 export interface DuelPlay {
   name: string;
+  icon: "summon" | "attack" | "defense" | "set" | "stack" | "link" | "activate" | "scale" | "place";
   /** For the log. % is the card. */
   log: string;
   /** Which cards it is offered for, by the groups and parts the game's groupOf gives. */
@@ -118,7 +119,7 @@ export interface DuelPlay {
   notParts?: string[];
   /** Where the card may come from. Left out: anywhere. */
   from?: string[];
-  /** The kinds of zones it uses, preferred first. */
+  /** The kinds of zones it may use. */
   slots: string[];
   /** Goes on top of a card in play, which becomes its material. */
   onto?: boolean;
@@ -136,7 +137,7 @@ export interface DuelBoard {
   columns: number;
   rows: number;
   piles: Record<"deck" | "extra" | "grave" | "banished", { name: string; col: number; row: number }>;
-  /** Zones for single cards, in the order they are filled. Both players can use the shared ones. */
+  /** Zones for single cards. Both players can use the shared ones. */
   slots: { id: string; name: string; kind: string; col: number; row: number; shared?: boolean }[];
   /** What an upright and a turned card are called. Only `turns` kinds of zones have turned cards. */
   positions: [string, string];
@@ -144,8 +145,10 @@ export interface DuelBoard {
   /** The range filters shown under a card in play, such as ATK. */
   stats: { id: string; name: string }[];
   plays: DuelPlay[];
-  /** Parts of cards that can lie face-up in the extra pile. */
-  faceUpExtra: string[];
+  /** Formats with older rules: they have no shared zones, and whoever goes first draws on the first turn too. */
+  classic: string[];
+  /** Set by boardFor, not by games. */
+  drawsFirst?: boolean;
   /** Which attribute, with which value, marks the cards that only exist in play. */
   tokens: { field: string; value: string };
 }

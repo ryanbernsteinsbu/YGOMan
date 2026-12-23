@@ -5,10 +5,12 @@ import { type DragEvent, type MouseEvent, type ReactNode, useState } from "react
 import { CardImage } from "@/components/card-image";
 import type { Cards } from "@/core/deck-rules";
 import type { SeenCard } from "@/core/duel-rules";
-import { HandCard } from "./tiles";
+import { Back, HandCard } from "./tiles";
 
 /** The cards of one pile, above the table. The table stays usable, so a card can be dragged out. */
-export function PileWindow({ title, cards, list, hidden, canDrag, onOpen, onLook, onDrag, onClose, children }: {
+export function PileWindow({ title, cards, list, marks, unseen, hidden, canDrag, onOpen, onLook, onDrag, onClose, children }: {
+  /** How many more cards there are that this player may not see. */
+  unseen: number; marks: Record<number, "target">;
   title: string; cards: Cards; list: SeenCard[]; hidden: boolean; canDrag: boolean; onClose: () => void; children?: ReactNode;
   onOpen: (e: MouseEvent<HTMLElement>, card: SeenCard) => void; onLook: (id: number | null) => void; onDrag: (e: DragEvent<HTMLElement>, card: SeenCard) => void;
 }) {
@@ -21,17 +23,18 @@ export function PileWindow({ title, cards, list, hidden, canDrag, onOpen, onLook
       className="fixed inset-x-2 top-2 z-30 flex max-h-[55dvh] flex-col gap-2 rounded-xl border border-accent bg-panel p-3 shadow-2xl [&[hidden]]:hidden lg:right-[20rem] lg:left-[16rem]"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-semibold">{title} <span className="font-normal text-muted tabular-nums">{list.length}</span></h2>
+        <h2 className="font-semibold">{title} <span className="font-normal text-muted tabular-nums">{list.length + unseen}</span></h2>
         {list.length > 10 && <input aria-label="Find a card" placeholder="Find a card" className="filter max-w-48" value={filter} onChange={(e) => setFilter(e.target.value)} />}
         <div className="ml-auto flex flex-wrap items-center gap-2 text-sm">{children}<button className="btn min-h-8!" onClick={onClose}><X />Close</button></div>
       </div>
-      {shown.length ? (
+      {shown.length || (unseen && !wanted) ? (
         <ul className="grid min-h-0 grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1.5 overflow-y-auto">
           {shown.map((c) => (
             <li key={c.uid} className={c.up || c.id === null ? "" : "opacity-90"}>
-              <HandCard card={c} cards={cards} draggable={canDrag} className="w-full" onOpen={(e) => onOpen(e, c)} onLook={() => onLook(c.id)} onDragStart={(e) => onDrag(e, c)} />
+              <HandCard card={c} cards={cards} target={c.uid in marks} draggable={canDrag} className="w-full" onOpen={(e) => onOpen(e, c)} onLook={() => onLook(c.id)} onDragStart={(e) => onDrag(e, c)} />
             </li>
           ))}
+          {!wanted && Array.from({ length: unseen }, (_, i) => <li key={`unseen-${i}`} aria-label="Face-down card"><Back className="w-full" /></li>)}
         </ul>
       ) : <p className="py-4 text-center text-muted">{list.length ? "No card has that name." : "Empty"}</p>}
     </section>

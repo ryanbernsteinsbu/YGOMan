@@ -5,11 +5,11 @@ const SPELL = ["Spell", "Trap"];
 const ELSEWHERE = ["deck", "extra", "grave", "banished"];
 const ATK = { up: true, turned: false }, DEF = { up: true, turned: true }, FACE_DOWN = { up: false, turned: true };
 
-const monster = (name: string, log: string, rest: Partial<DuelPlay> & typeof ATK): DuelPlay => ({ name, log, groups: MONSTER, slots: ["monster", "extra-monster"], ...rest });
-const spell = (name: string, log: string, rest: Partial<DuelPlay>): DuelPlay => ({ name, log, groups: SPELL, slots: ["spell", "pendulum"], up: true, turned: false, ...rest });
+const monster = (icon: DuelPlay["icon"], name: string, log: string, rest: Partial<DuelPlay> & typeof ATK): DuelPlay => ({ icon, name, log, groups: MONSTER, slots: ["monster", "extra-monster"], ...rest });
+const spell = (icon: DuelPlay["icon"], name: string, log: string, rest: Partial<DuelPlay>): DuelPlay => ({ icon, name, log, groups: SPELL, slots: ["spell", "pendulum"], up: true, turned: false, ...rest });
 
 const row = (id: string, name: string, at: number, kind: (n: number) => string) =>
-  [3, 2, 4, 1, 5].map((n) => ({ id: `${id}${n}`, name: `${name} ${n}`, kind: kind(n), col: n, row: at }));
+  [1, 2, 3, 4, 5].map((n) => ({ id: `${id}${n}`, name: `${name} ${n}`, kind: kind(n), col: n, row: at }));
 
 export const board: DuelBoard = {
   life: 8000,
@@ -35,24 +35,24 @@ export const board: DuelBoard = {
     { id: "e2", name: "Extra Monster Zone 2", kind: "extra-monster", col: 4, row: 2, shared: true },
   ],
   tokens: { field: "frame", value: "token" },
-  faceUpExtra: ["Pendulum"],
+  classic: ["edison", "goat"],
   positions: ["Attack Position", "Defense Position"],
   turns: ["monster", "extra-monster"],
   stats: [{ id: "atk", name: "ATK" }, { id: "def", name: "DEF" }],
   plays: [
-    monster("Normal Summon", "Normal Summons %", { from: ["hand"], ...ATK }),
-    monster("Set", "Sets %", { from: ["hand"], ...FACE_DOWN }),
-    monster("Special Summon in ATK", "Special Summons % in Attack Position", { notParts: ["Link"], ...ATK }),
-    monster("Special Summon in DEF", "Special Summons % in Defense Position", { notParts: ["Link"], ...DEF }),
-    monster("Summon on top of a monster", "Special Summons % on top of a monster", { from: ["extra"], parts: ["Xyz"], onto: true, ...ATK }),
-    monster("Link Summon", "Special Summons %", { parts: ["Link"], slots: ["extra-monster", "monster"], ...ATK }),
-    monster("Special Summon face-down", "Special Summons % face-down", { from: ELSEWHERE, notParts: ["Link"], ...FACE_DOWN }),
-    monster("Activate as Pendulum Scale", "activates % in a Pendulum Zone", { parts: ["Pendulum"], slots: ["pendulum"], ...ATK }),
-    monster("Place in Spell & Trap Zone", "places % in the Spell & Trap Zone", { slots: ["spell", "pendulum"], ...ATK }),
-    spell("Activate", "activates %", { notParts: ["Field"] }),
-    spell("Activate", "activates %", { parts: ["Field"], slots: ["field"] }),
-    spell("Set", "Sets %", { notParts: ["Field"], up: false }),
-    spell("Set", "Sets %", { parts: ["Field"], slots: ["field"], up: false }),
-    spell("Special Summon as a monster", "Special Summons % as a monster", { groups: ["Trap"], slots: ["monster"] }),
+    monster("summon", "Normal Summon", "Normal Summons %", { from: ["hand"], ...ATK }),
+    monster("set", "Set", "Sets %", { from: ["hand"], ...FACE_DOWN }),
+    monster("attack", "Special Summon in ATK", "Special Summons % in Attack Position", { notParts: ["Link"], ...ATK }),
+    monster("defense", "Special Summon in DEF", "Special Summons % in Defense Position", { notParts: ["Link"], ...DEF }),
+    monster("stack", "Summon on top of a monster", "Special Summons % on top of a monster", { from: ["extra"], parts: ["Xyz"], onto: true, ...ATK }),
+    monster("link", "Link Summon", "Special Summons %", { parts: ["Link"], slots: ["extra-monster", "monster"], ...ATK }),
+    monster("set", "Set", "Sets %", { from: ELSEWHERE, notParts: ["Link"], ...FACE_DOWN }),
+    monster("scale", "Activate as Pendulum Scale", "activates % in a Pendulum Zone", { parts: ["Pendulum"], slots: ["pendulum"], ...ATK }),
+    monster("place", "Place in Spell & Trap Zone", "places % in the Spell & Trap Zone", { slots: ["spell", "pendulum"], ...ATK }),
+    spell("activate", "Activate", "activates %", { notParts: ["Field"] }),
+    spell("activate", "Activate", "activates %", { parts: ["Field"], slots: ["field"] }),
+    spell("set", "Set", "Sets %", { notParts: ["Field"], up: false }),
+    spell("set", "Set", "Sets %", { parts: ["Field"], slots: ["field"], up: false }),
+    spell("attack", "Special Summon as a monster", "Special Summons % as a monster", { groups: ["Trap"], slots: ["monster"] }),
   ],
 };

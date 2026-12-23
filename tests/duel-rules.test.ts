@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { canSee, type DuelMove, type DuelState, duelView, keyOf, playDuel, type Seat, slotKeys, startDuel } from "@/core/duel-rules";
+import { boardFor, canSee, type DuelMove, type DuelState, duelView, keyOf, playDuel, type Seat, slotKeys, startDuel } from "@/core/duel-rules";
 import { getGame } from "@/games";
 
 const board = getGame("ygo").duel!;
@@ -41,11 +41,11 @@ test("a normal turn: draw, summon, set, attack, life points, end turn", () => {
   expect(() => g.act(1, { do: "end" })).toThrow("isn't your turn");
   g.act(0, { do: "phase", phase: 3 });
   g.act(0, { do: "attack", uid: monster, target: null });
-  expect(g.s.attack).toEqual({ from: monster, to: null });
+  expect(g.last().effect).toEqual({ do: "attack", at: "0:m3", to: null });
   g.act(1, { do: "life", seat: 1, by: -1800 });
   expect(g.s.life).toEqual([8000, 6200]);
   g.act(0, { do: "end" });
-  expect(g.s).toMatchObject({ active: 1, turn: 2, phase: 0, attack: null });
+  expect(g.s).toMatchObject({ active: 1, turn: 2, phase: 0, started: false });
   g.act(1, { do: "life", seat: 0, by: -99_999 });
   expect(g.s.life[0]).toBe(0);
 });
@@ -80,7 +80,7 @@ test("nobody is told what they may not know", () => {
   g.act(0, { do: "move", uids: [g.hand(0)], to: "0:s1", up: false });
   g.act(0, { do: "move", uids: [g.hand(0)], to: "banished", up: false });
   g.act(0, { do: "look", n: null });
-  g.act(1, { do: "mark", uid: g.hand(0), mark: "target" });
+  g.act(1, { do: "target", uid: g.hand(0) });
   expect(ids([1]).every((id) => id > 1000)).toBe(true);
   expect(ids([])).toEqual([]);
   expect(view([1]).zones["0:deck"]).toEqual({ count: 33, cards: [] });
@@ -126,7 +126,7 @@ test("tokens, counters, stats, positions and marks", () => {
   g.act(1, { do: "counter", uid: token, by: -5 });
   g.act(1, { do: "stats", uid: token, stats: [500, null] });
   g.act(1, { do: "pose", uid: token, turned: false });
-  g.act(0, { do: "mark", uid: token, mark: "target" });
+  g.act(0, { do: "target", uid: token });
   expect(g.at("1:m5")[0]).toMatchObject({ counters: 0, stats: [500, null], turned: false });
   expect(g.s.marks).toEqual({ [token]: "target" });
   g.act(1, { do: "move", uids: [token], to: "grave" });
@@ -137,6 +137,45 @@ test("tokens, counters, stats, positions and marks", () => {
   g.act(0, { do: "random", seat: 0, pile: "extra", n: 6, to: "banished", up: false });
   expect(g.at("0:banished").every((c) => !c.up)).toBe(true);
   expect(g.last().only).toBe(0);
+});
+
+test("starting a turn draws a card, except on the first turn of newer formats", () => {
+  const g = game();
+  expect(() => g.act(1, { do: "start" })).toThrow("isn't your turn");
+  g.act(0, { do: "start" });
+  expect(g.at("0:hand")).toHaveLength(5);
+  expect(() => g.act(0, { do: "start" })).toThrow("already started");
+  g.act(0, { do: "end" });
+  g.act(1, { do: "start" });
+  expect(g.at("1:hand")).toHaveLength(6);
+  expect(g.last()).toMatchObject({ text: "starts turn 2 and draws %", only: 1, effect: { do: "draw" } });
+
+  const old = boardFor(board, ["edison", "goat"]);
+  expect(old.slots.some((slot) => slot.shared)).toBe(false);
+  expect(boardFor(board, ["edison", "tcg"])).toBe(board);
+  const first = playDuel(startDuel(old, [deck(1), deck(1001)], 0), old, 0, { do: "first", first: true });
+  expect(playDuel(first, old, 0, { do: "start" }).zones["0:hand"]).toHaveLength(6);
+  expect(() => playDuel(first, old, 0, { do: "move", uids: [first.zones["0:hand"][0].uid], to: "e1" })).toThrow("doesn't exist");
+  const empty = { ...g.act(1, { do: "end" }), zones: { ...g.s.zones, "0:deck": [] } };
+  expect(playDuel(empty, board, 0, { do: "start" })).toMatchObject({ started: true }); // nobody gets stuck
+});
+
+test("declaring an effect tells everyone which card and where, and changes nothing", () => {
+  const g = game();
+  const { uid, id } = g.at("0:hand")[0];
+  const zones = structuredClone(g.s.zones);
+  for (let i = 0; i < 2; i++) g.act(0, { do: "effect", uid });
+  expect(duelView(g.s, [1], 0).log.slice(-2)).toMatchObject([0, 1].map(() => ({ ids: [id], effect: { do: "effect", at: "0:hand" } })));
+  expect(g.s).toMatchObject({ zones, marks: {}, shown: null });
+  expect(() => g.act(1, { do: "effect", uid })).toThrow("opponent's");
+});
+
+test("shuffling a hand again and again leaves one line in the log", () => {
+  const g = game();
+  const before = g.s.log.length;
+  for (let i = 0; i < 5; i++) g.act(1, { do: "shuffle", pile: "hand" });
+  expect(g.s.log).toHaveLength(before + 1);
+  expect(g.last().effect).toEqual({ do: "shuffle", at: "1:hand" });
 });
 
 test("testing alone: every turn is yours", () => {
@@ -159,7 +198,7 @@ test("thousands of random moves never lose or copy a card", () => {
       () => ({ do: "move", uids: [pick(uids), pick(uids)], to: pick(places), at: "shuffle" }),
       () => ({ do: "pose", uid: pick(uids), up: pick([true, false]), turned: pick([true, false]) }),
       () => ({ do: "draw", n: 1 }), () => ({ do: "top", n: 2, to: "grave", up: true }), () => ({ do: "shuffle", pile: "deck" }),
-      () => ({ do: "look", n: pick([3, null]) }), () => ({ do: "unlook", shuffle: random() < 0.5 }), () => ({ do: "mark", uid: pick(uids), mark: "target" }),
+      () => ({ do: "look", n: pick([3, null]) }), () => ({ do: "unlook", shuffle: random() < 0.5 }), () => ({ do: "target", uid: pick(uids) }),
       () => ({ do: "token", id: 7, to: pick(places), turned: false, stats: [] }), () => ({ do: "random", seat, pile: "hand", n: 1, to: "deck" }),
       () => ({ do: "attack", uid: pick(uids), target: pick(uids) }),
     ])();
