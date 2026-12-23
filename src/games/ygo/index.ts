@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineGame } from "../types";
 import { loadCatalog } from "./catalog";
+import { deck, monsterPart } from "./deck";
 import { ydk, ydke } from "./lists";
 
 const Attributes = z.object({
@@ -8,6 +9,9 @@ const Attributes = z.object({
   frame: z.string(),
   race: z.string(),
   text: z.string(),
+  kind: z.enum(["Monster", "Spell", "Trap", "Other"]),
+  /** For monsters: Effect, Tuner, Pendulum... */
+  tags: z.array(z.string()),
   attribute: z.string().nullable(),
   archetype: z.string().nullable(),
   atk: z.number().nullable(),
@@ -28,7 +32,7 @@ export const ygo = defineGame<YgoAttributes>({
   attributes: Attributes,
   loadCatalog,
   describe(a) {
-    const isMonster = a.attribute !== null;
+    const isMonster = a.kind === "Monster";
     const stats: [string, string | number | null][] = [
       ["Attribute", a.attribute],
       [a.frame.startsWith("xyz") ? "Rank" : "Level", a.level],
@@ -46,5 +50,7 @@ export const ygo = defineGame<YgoAttributes>({
     };
   },
   listFormats: [ydk, ydke],
+  deck,
+  groupOf: (a) => (a.kind === "Other" ? null : { group: a.kind, part: a.kind === "Monster" ? monsterPart(a.frame) : a.race }),
   zoneOf: (a) => (a.frame === "token" || a.frame === "skill" ? null : EXTRA_DECK.test(a.frame) ? "extra" : "main"),
 });

@@ -1,0 +1,76 @@
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Db } from "@/db";
+import { card, printing } from "@/db/schema";
+import { getGame } from "@/games";
+import { codeMatches, hasWords, nameMatches, toSearchName } from "./cards";
+import { toDeckCard } from "./decks";
+import { UserError } from "./errors";
+
+const Text = z.string().trim().max(200).optional();
+const Range = z.object({ min: z.number().int().min(0).max(99_999).optional(), max: z.number().int().min(0).max(99_999).optional() });
+export const DeckQuery = z.object({
+  game: z.string(),
+  format: z.string(),
+  name: Text,
+  text: Text,
+  set: Text,
+  /** Allowed copies: 0 forbidden, 1 limited, 2 semi-limited, 3 unlimited. */
+  limits: z.array(z.number().int()).max(10).optional(),
+  points: Range.optional(),
+  /** By filter id: chosen values, or a range. */
+  fields: z.record(z.string(), z.union([z.array(z.string().max(50)).max(40), Range])).optional(),
+  sort: z.string().optional(),
+  page: z.number().int().min(1).max(1000).optional(),
+});
+export type DeckQuery = z.infer<typeof DeckQuery>;
+const PAGE_SIZE = 40;
+
+const between = (value: SQL, { min, max }: z.infer<typeof Range>) =>
+  and(min === undefined ? undefined : gte(value, min), max === undefined ? undefined : and(gte(value, 0), lte(value, max)));
+
+/** Cards a format allows. Only ever matches the version of a card which that format plays. */
+export async function searchDeckCards(db: Db, q: DeckQuery) {
+  const { deck } = getGame(q.game);
+  if (!deck.formats.some((f) => f.id === q.format)) throw new UserError("That format doesn't exist.");
+  const rule = sql`${card.formats} -> ${q.format}::text`;
+  const limit = sql`(${rule} ->> 'limit')::int`;
+  const points = sql`coalesce((${rule} ->> 'points')::int, 0)`;
+  const number = (field: string) => sql`(${card.attributes} ->> ${field}::text)::int`;
+
+  const fields = deck.filters.map((f) => {
+    const value = q.fields?.[f.id];
+    if (!value) return undefined;
+    if (!Array.isArray(value)) return f.kind === "range" ? between(number(f.field), value) : undefined;
+    if (!value.length || f.kind === "range") return undefined;
+    return f.kind === "tags"
+      ? sql`${card.attributes} -> ${f.field}::text @> ${JSON.stringify(value)}::jsonb`
+      : inArray(sql`${card.attributes} ->> ${f.field}::text`, value);
+  });
+  // An old version of a card has no printings of its own, so sets are looked up through its family.
+  const current = db.select({ family: card.family }).from(printing).innerJoin(card, eq(card.id, printing.cardId))
+    .where(and(eq(card.game, q.game), q.set ? or(hasWords(printing.setName, q.set), codeMatches(q.set), ilike(printing.code, `${q.set.replace(/[\\%_]/g, "\\$&")}-%`)) : undefined));
+
+  const sortField = deck.filters.find((f) => f.id === q.sort && f.kind === "range");
+  const name = toSearchName(q.name ?? "");
+  const page = q.page ?? 1;
+  const rows = await db.select().from(card).where(and(
+    eq(card.game, q.game),
+    isNotNull(rule),
+    q.name ? nameMatches(q.name) : undefined,
+    q.text ? hasWords(card.rulesText, q.text) : undefined,
+    q.set ? inArray(card.family, current) : undefined,
+    q.limits?.length ? inArray(limit, q.limits) : undefined,
+    q.points ? between(points, q.points) : undefined,
+    ...fields,
+  )).orderBy(
+    ...(sortField ? [sql`${desc(number(sortField.field))} nulls last`] : q.sort === "points" ? [desc(points)] : q.sort === "price" ? [sql`${desc(card.price)} nulls last`] : []),
+    ...(name ? [sql`case when ${card.searchName} = ${name} then 0 when starts_with(${card.searchName}, ${name}) then 1 else 2 end`] : []),
+    asc(card.name), asc(card.id),
+  ).limit(PAGE_SIZE + 1).offset((page - 1) * PAGE_SIZE);
+  return { cards: rows.slice(0, PAGE_SIZE).map(toDeckCard), hasMore: rows.length > PAGE_SIZE };
+}
+
+export const listSetNames = async (db: Db, game: string) =>
+  (await db.selectDistinct({ name: printing.setName }).from(printing).innerJoin(card, eq(card.id, printing.cardId))
+    .where(eq(card.game, game)).orderBy(asc(printing.setName))).map((r) => r.name);

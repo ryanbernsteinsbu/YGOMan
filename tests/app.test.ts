@@ -22,9 +22,9 @@ const pebbles = defineGame({
   attributes: z.object({ weight: z.number() }),
   loadCatalog: async (): Promise<Catalog<{ weight: number }>> => ({
     cards: [
-      { externalId: "a", name: "Blue-Eyes Pébble", copyKey: "a", listIds: ["7", "8"], attributes: { weight: 3 }, imageUrl: null, thumbUrl: null },
-      { externalId: "c", name: "Grit", copyKey: "c", listIds: [], attributes: { weight: 0 }, imageUrl: null, thumbUrl: null },
-      { externalId: "b", name: "Mud", copyKey: "b", listIds: ["9"], attributes: { weight: 1 }, imageUrl: null, thumbUrl: null },
+      { family: "a", formats: {}, externalId: "a", name: "Blue-Eyes Pébble", copyKey: "a", listIds: ["7", "8"], attributes: { weight: 3 }, imageUrl: null, thumbUrl: null },
+      { family: "c", formats: {}, externalId: "c", name: "Grit", copyKey: "c", listIds: [], attributes: { weight: 0 }, imageUrl: null, thumbUrl: null },
+      { family: "b", formats: {}, externalId: "b", name: "Mud", copyKey: "b", listIds: ["9"], attributes: { weight: 1 }, imageUrl: null, thumbUrl: null },
     ],
     printings: [
       { cardExternalId: "a", productId: 9001, code: "PEB-001", setName: "One", variant: "Shiny", label: null, url: "https://example.com", prices: { Foil: 2, Plain: null } },
@@ -34,6 +34,8 @@ const pebbles = defineGame({
   }),
   describe: (a) => ({ typeLine: a.weight ? `Pebble, ${a.weight}g` : "Peb", stats: [], text: "" }),
   zoneOf: (a) => (a.weight > 1 ? "pile" : null),
+  groupOf: () => null,
+  deck: { formats: [{ id: "free", name: "Free" }], zones: [{ id: "pile", name: "Pile", min: 0, max: 9 }], groups: [], filters: [], flags: [], handSize: 1 },
   listFormats: [{
     id: "csv", name: "Pebble list", extension: "txt",
     parse: (text) => (text.startsWith("pebbles:") ? { pile: text.slice(8).split(",").filter(Boolean) } : null),

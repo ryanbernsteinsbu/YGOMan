@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import { games } from "@/games";
 import { buildCatalog, type YgoproCard } from "@/games/ygo/catalog";
+import { parseGoatList } from "@/games/ygo/formats";
 import { ydk, ydke } from "@/games/ygo/lists";
 import type { TcgProduct } from "@/games/tcgplayer";
 
 const card = (id: number, name: string, codes: string[] = [], more: Partial<YgoproCard> = {}): YgoproCard => ({
-  id, name, humanReadableCardType: "Effect Monster", frameType: "effect", desc: "Text", race: "Dragon", attribute: "DARK",
+  id, name, humanReadableCardType: "Effect Monster", frameType: "effect", desc: "Text", race: "Dragon", attribute: "DARK", typeline: ["Dragon", "Effect"],
   atk: -1, def: 0, level: 8, card_sets: codes.map((set_code) => ({ set_code })),
   card_images: [{ id, image_url: "full", image_url_small: "small" }], ...more,
 });
@@ -82,4 +83,33 @@ test("cards know their deck zone, their other passcodes and a clean type", () =>
   expect(make({ card_images: [1, 2].map((id) => ({ id, image_url: "", image_url_small: "" })), misc_info: [{ beta_id: 900 }] }).listIds)
     .toEqual(["1", "2", "900"]);
   expect(ygo.describe(make({ attribute: null, race: "Normal", humanReadableCardType: "Normal Spell" }).attributes).typeLine).toBe("Normal Spell");
+});
+
+test("each format plays exactly one version of a card", () => {
+  const all = { misc_info: [{ formats: ["TCG", "OCG", "Edison"], genesys_points: 7 }] };
+  const cards = [
+    card(7391448, "Goyo Guardian", [], { ...all, frameType: "synchro", banlist_info: { ban_ocg: "Limited" } }),
+    card(5, "Changed Later", [], all),
+    card(6, "Link", [], { ...all, frameType: "link" }),
+    card(72989439, "Black Luster Soldier - Envoy of the Beginning", [], { ...all, banlist_info: { ban_tcg: "Forbidden" } }),
+    card(29071332, "Armory Arm", [], all),
+    card(8, "Token", [], { ...all, frameType: "token" }),
+  ];
+  const old = [
+    { id: "511002994", of: "7391448", name: "Goyo Guardian (Pre-Errata)", text: "Old" },
+    { id: "501", of: "5", name: "Changed Later (Pre-Errata)", text: "Older" },
+    { id: "502", of: "5", name: "Changed Later (Pre-Errata)", text: "Older" },
+  ];
+  const goat = parseGoatList("#[x]\n!2005.4 GOAT\n$whitelist\n501 1 --Changed Later\n502 1\n00000006 3 --Link\n");
+  const rules = Object.fromEntries(buildCatalog(cards, [], goat, old).cards.map((c) => [c.externalId, c.formats]));
+  expect(rules["7391448"]).toEqual({ tcg: { limit: 3 }, genesys: { limit: 3, points: 7 }, ocg: { limit: 1 } });
+  expect(rules["511002994"]).toEqual({ edison: { limit: 1 } });
+  expect(rules["5"].edison).toEqual({ limit: 3 });
+  expect(rules["501"]).toEqual({ goat: { limit: 1 } });
+  expect(rules["502"]).toBeUndefined();
+  expect(rules["6"].genesys).toBeUndefined();
+  expect(rules["6"].goat).toEqual({ limit: 3 });
+  expect(rules["72989439"]).toMatchObject({ tcg: { limit: 0 }, edison: { limit: 0 } });
+  expect(rules["29071332"].edison.note).toContain("differently");
+  expect(rules["8"]).toEqual({});
 });

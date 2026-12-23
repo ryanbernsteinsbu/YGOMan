@@ -1,0 +1,148 @@
+import type { DeckSettings, FormatRule } from "../games/types";
+
+// Runs in the browser and on the server, so this file must not import the database.
+
+export interface DeckDoc {
+  format: string;
+  pointCap: number;
+  /** Card ids by zone, in order, one per copy. */
+  zones: Record<string, number[]>;
+  /** By card id. */
+  flags: Record<string, string[]>;
+}
+
+export interface DeckCard {
+  id: number;
+  name: string;
+  typeLine: string;
+  stats: { label: string; value: string }[];
+  text: string;
+  price: number | null;
+  copyKey: string;
+  /** Its home zone, or null if it can't be in a deck. */
+  zone: string | null;
+  group: string | null;
+  part: string | null;
+  formats: Record<string, FormatRule>;
+  /** Values of the game's range filters, for sorting. */
+  values: Record<string, number | null>;
+}
+export type Cards = Record<number, DeckCard>;
+
+export const emptyDeck = (game: DeckSettings): DeckDoc => ({
+  format: game.formats[0].id,
+  pointCap: 0,
+  zones: Object.fromEntries(game.zones.map((z) => [z.id, []])),
+  flags: {},
+});
+
+const zoneIds = (doc: DeckDoc, zone: string) => doc.zones[zone] ?? [];
+export const allIds = (doc: DeckDoc) => Object.values(doc.zones).flat();
+export const formatOf = (doc: DeckDoc, game: DeckSettings) => game.formats.find((f) => f.id === doc.format) ?? game.formats[0];
+
+export const copies = (doc: DeckDoc, cards: Cards, copyKey: string) =>
+  allIds(doc).filter((id) => cards[id].copyKey === copyKey).length;
+
+export const totalPoints = (doc: DeckDoc, cards: Cards) =>
+  allIds(doc).reduce((sum, id) => sum + (cards[id].formats[doc.format]?.points ?? 0), 0);
+
+const sum = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** Why a card already in the deck can't move to a zone, or null if it can. */
+export function whyNotMove(doc: DeckDoc, game: DeckSettings, card: DeckCard, zoneId: string): string | null {
+  const zone = game.zones.find((z) => z.id === zoneId)!;
+  if (!zone.any && card.zone !== zone.id) return `${card.name} can't go in the ${zone.name.toLowerCase()}.`;
+  if (zoneIds(doc, zoneId).length >= zone.max) return `The ${zone.name.toLowerCase()} is full at ${sum(zone.max, "card")}.`;
+  return null;
+}
+
+/** Why one more copy can't be added, or null if it can. Points never block; they only warn. */
+export function whyNotAdd(doc: DeckDoc, cards: Cards, game: DeckSettings, card: DeckCard, zoneId: string): string | null {
+  const format = formatOf(doc, game).name;
+  const rule = card.formats[doc.format];
+  if (!rule) return `${card.name} isn't allowed in ${format}.`;
+  if (rule.limit === 0) return `${card.name} is forbidden in ${format}.`;
+  if (copies(doc, cards, card.copyKey) >= rule.limit) return `${format} allows ${rule.limit} of ${card.name}, and you have ${rule.limit} already.`;
+  return whyNotMove(doc, game, card, zoneId);
+}
+
+/** Everything wrong with a deck. `cards` and `zones` are what to mark in red. */
+export function findProblems(doc: DeckDoc, cards: Cards, game: DeckSettings) {
+  const format = formatOf(doc, game);
+  const messages: string[] = [];
+  const badCards = new Set<number>();
+  const badZones = new Set<string>();
+  for (const id of new Set(allIds(doc))) {
+    const card = cards[id];
+    const rule = card.formats[doc.format];
+    const n = copies(doc, cards, card.copyKey);
+    if (rule && n <= rule.limit) continue;
+    badCards.add(id);
+    messages.push(!rule ? `${card.name} isn't allowed in ${format.name}.`
+      : rule.limit === 0 ? `${card.name} is forbidden.` : `${card.name}: ${n} copies, but only ${rule.limit} allowed.`);
+  }
+  for (const zone of game.zones) {
+    const n = zoneIds(doc, zone.id).length;
+    if (n >= zone.min && n <= zone.max) continue;
+    badZones.add(zone.id);
+    messages.push(`${zone.name} has ${sum(n, "card")}. It needs ${n < zone.min ? `at least ${zone.min}` : `at most ${zone.max}`}.`);
+  }
+  const points = totalPoints(doc, cards);
+  if (format.pointCap !== undefined && points > doc.pointCap) messages.push(`${sum(points, "point")}, over the cap of ${doc.pointCap}.`);
+  return { messages, badCards, badZones };
+}
+
+// --- Changes. Each returns a new deck, which is what makes undo simple. ---
+
+const withZone = (doc: DeckDoc, zone: string, ids: number[]): DeckDoc => ({ ...doc, zones: { ...doc.zones, [zone]: ids } });
+
+export const addAt = (doc: DeckDoc, id: number, zone: string, index = zoneIds(doc, zone).length) =>
+  withZone(doc, zone, zoneIds(doc, zone).toSpliced(index, 0, id));
+
+export interface Place { zone: string; index: number }
+export const removeAt = (doc: DeckDoc, { zone, index }: Place) => withZone(doc, zone, zoneIds(doc, zone).toSpliced(index, 1));
+
+export function move(doc: DeckDoc, from: Place, to: Place): DeckDoc {
+  const id = zoneIds(doc, from.zone)[from.index];
+  // Taking the card out shifts everything after it one place left.
+  const index = from.zone === to.zone && from.index < to.index ? to.index - 1 : to.index;
+  return addAt(removeAt(doc, from), id, to.zone, index);
+}
+
+export const setFlags = (doc: DeckDoc, id: number, flags: string[]): DeckDoc => ({ ...doc, flags: { ...doc.flags, [id]: flags } });
+
+/** Moves the deck to another format, exchanging cards for the version that format plays. */
+export const switchFormat = (doc: DeckDoc, game: DeckSettings, format: string, swaps: Record<number, number>): DeckDoc => ({
+  format,
+  pointCap: game.formats.find((f) => f.id === format)?.pointCap ?? 0,
+  zones: Object.fromEntries(Object.entries(doc.zones).map(([zone, ids]) => [zone, ids.map((id) => swaps[id] ?? id)])),
+  flags: Object.fromEntries(Object.entries(doc.flags).map(([id, flags]) => [swaps[Number(id)] ?? id, flags])),
+});
+
+/** `by` is "type", "name", "points", or one of the game's range filters. */
+export function sortDeck(doc: DeckDoc, cards: Cards, game: DeckSettings, by: string): DeckDoc {
+  const group = (c: DeckCard) => { const i = game.groups.findIndex((g) => g.id === c.group); return i < 0 ? game.groups.length : i; };
+  const high = (c: DeckCard) => (by === "points" ? c.formats[doc.format]?.points : c.values[by]) ?? -1;
+  const compare = (a: DeckCard, b: DeckCard) =>
+    (by === "type" ? group(a) - group(b) || (a.part ?? "").localeCompare(b.part ?? "") : by === "name" ? 0 : high(b) - high(a))
+    || a.name.localeCompare(b.name) || a.id - b.id;
+  return { ...doc, zones: Object.fromEntries(Object.entries(doc.zones).map(([zone, ids]) => [zone, ids.toSorted((a, b) => compare(cards[a], cards[b]))])) };
+}
+
+export function drawHand(ids: number[], size: number, random = Math.random): number[] {
+  const pile = [...ids];
+  return Array.from({ length: Math.min(size, pile.length) }, () => pile.splice(Math.floor(random() * pile.length), 1)[0]);
+}
+
+// --- Undo ---
+
+export interface History<T> { past: T[]; now: T; future: T[] }
+const MAX_STEPS = 300;
+
+export const start = <T>(now: T): History<T> => ({ past: [], now, future: [] });
+export const change = <T>(h: History<T>, next: T): History<T> =>
+  next === h.now ? h : { past: [...h.past.slice(-MAX_STEPS + 1), h.now], now: next, future: [] };
+export const undo = <T>(h: History<T>): History<T> =>
+  h.past.length ? { past: h.past.slice(0, -1), now: h.past.at(-1)!, future: [h.now, ...h.future] } : h;
+export const redo = <T>(h: History<T>): History<T> =>
+  h.future.length ? { past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1) } : h;

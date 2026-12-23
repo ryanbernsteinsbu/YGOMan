@@ -2,7 +2,8 @@ import path from "node:path";
 import { z } from "zod";
 import { cachedJson } from "../download";
 import { loadTcgplayer, type TcgProduct } from "../tcgplayer";
-import type { Catalog } from "../types";
+import type { Catalog, CatalogCard } from "../types";
+import { type GoatList, loadGoatList, loadOldTexts, type OldText, withVersions } from "./formats";
 import type { YgoAttributes } from "./index";
 
 const Cards = z.object({
@@ -13,6 +14,7 @@ const Cards = z.object({
     frameType: z.string(),
     desc: z.string(),
     race: z.string(),
+    typeline: z.array(z.string()).nullish(),
     attribute: z.string().nullish(),
     archetype: z.string().nullish(),
     atk: z.number().nullish(),
@@ -23,23 +25,27 @@ const Cards = z.object({
     linkmarkers: z.array(z.string()).nullish(),
     card_sets: z.array(z.object({ set_code: z.string() })).nullish(),
     card_images: z.array(z.object({ id: z.number(), image_url: z.string(), image_url_small: z.string() })),
-    misc_info: z.array(z.object({ treated_as: z.string().optional(), beta_id: z.number().optional() })).optional(),
+    misc_info: z.array(z.object({ treated_as: z.string().optional(), beta_id: z.number().optional(), formats: z.array(z.string()).optional(), genesys_points: z.number().optional() })).optional(),
+    banlist_info: z.object({ ban_tcg: z.string().optional(), ban_ocg: z.string().optional() }).optional(),
   })),
 });
 export type YgoproCard = z.infer<typeof Cards>["data"][number];
 
 export async function loadCatalog(cacheDir: string): Promise<Catalog<YgoAttributes>> {
   const cards = Cards.parse(
-    await cachedJson("https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes", path.join(cacheDir, "cards.json")),
+    await cachedJson("https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes&format=genesys", path.join(cacheDir, "genesys-cards.json")),
   ).data;
-  return buildCatalog(cards, await loadTcgplayer(2, path.join(cacheDir, "tcgplayer")));
+  const [goat, oldTexts] = await Promise.all([loadGoatList(cacheDir), loadOldTexts(cacheDir)]);
+  return buildCatalog(cards, await loadTcgplayer(2, path.join(cacheDir, "tcgplayer")), goat, oldTexts);
 }
 
 const normalise = (s: string) =>
   s.normalize("NFKD").replace(/&#0?39;|&apos;/g, "").replace(/&amp;/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** Joins TCGplayer's printings to YGOPRODeck's cards. */
-export function buildCatalog(source: YgoproCard[], products: TcgProduct[]): Catalog<YgoAttributes> {
+export function buildCatalog(
+  source: YgoproCard[], products: TcgProduct[], goat: GoatList = new Map(), oldTexts: OldText[] = [],
+): Catalog<YgoAttributes> {
   const byName = Map.groupBy(source, (c) => normalise(c.name));
   const byCode = new Map<string, Set<YgoproCard>>();
   for (const c of source) {
@@ -65,7 +71,7 @@ export function buildCatalog(source: YgoproCard[], products: TcgProduct[]): Cata
     return sameCode.size === 1 ? { card: [...sameCode][0], label: null } : undefined;
   }
 
-  const catalog: Catalog<YgoAttributes> = { cards: source.map(toCard), printings: [], unmatched: [] };
+  const catalog: Catalog<YgoAttributes> = { cards: source.flatMap((c) => withVersions(toCard(c), c, goat, oldTexts)), printings: [], unmatched: [] };
   for (const p of products) {
     const found = match(p);
     if (!found) {
@@ -86,7 +92,8 @@ export function buildCatalog(source: YgoproCard[], products: TcgProduct[]): Cata
   return catalog;
 }
 
-const toCard = (c: YgoproCard) => ({
+const toCard = (c: YgoproCard): Omit<CatalogCard<YgoAttributes>, "formats"> => ({
+  family: String(c.id),
   externalId: String(c.id),
   name: c.name,
   copyKey: c.misc_info?.[0]?.treated_as || c.name,
@@ -99,6 +106,8 @@ const toCard = (c: YgoproCard) => ({
     frame: c.frameType,
     race: c.race,
     text: c.desc,
+    kind: c.attribute ? "Monster" : c.frameType === "spell" ? "Spell" : c.frameType === "trap" ? "Trap" : "Other",
+    tags: c.attribute ? (c.typeline ?? []).slice(1) : [],
     attribute: c.attribute ?? null,
     archetype: c.archetype ?? null,
     atk: c.atk ?? null,

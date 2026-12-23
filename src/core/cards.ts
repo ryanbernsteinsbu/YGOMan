@@ -32,6 +32,9 @@ export const codeMatches = (query: string): SQL | undefined => {
   return code || product ? or(code, product) : undefined;
 };
 
+/** Leaves out old text versions, which nobody owns as such. */
+export const isCurrent = eq(card.family, card.externalId);
+
 export interface CardHit {
   cardId: number;
   name: string;
@@ -52,7 +55,7 @@ export async function searchCards(db: Db, query: string): Promise<CardHit[]> {
   if (printings.length) return printings.map((r) => ({ ...hit(r.card), printing: pick(r.printing) }));
 
   const name = toSearchName(query);
-  const cards = await db.select().from(card).where(nameMatches(query)).orderBy(
+  const cards = await db.select().from(card).where(and(nameMatches(query), isCurrent)).orderBy(
     sql`case when ${card.searchName} = ${name} then 0 when starts_with(${card.searchName}, ${name}) then 1 else 2 end`,
     asc(card.name),
   ).limit(LIMIT);

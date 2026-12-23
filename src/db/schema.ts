@@ -1,9 +1,11 @@
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
-  type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, pgView, serial, text, timestamp, unique, uniqueIndex,
+  type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, pgView, real, serial, text, timestamp, unique, uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { CONDITIONS } from "../core/conditions";
+import type { DeckDoc } from "../core/deck-rules";
+import type { FormatRule } from "../games/types";
 
 const now = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 
@@ -93,9 +95,16 @@ export const card = pgTable("card", {
   typeLine: text().notNull().default(""),
   /** Every id this card has in deck lists, preferred one first. */
   listIds: text().array().notNull().default([]),
+  /** The externalId of today's card. Old text versions of a card share its family. */
+  family: text().notNull().default(""),
+  rulesText: text().notNull().default(""),
+  /** How each format treats this card. A format that's missing doesn't allow it. */
+  formats: jsonb().$type<Record<string, FormatRule>>().notNull().default({}),
+  /** Cheapest market price of any printing, in USD. */
+  price: real(),
   imageUrl: text(),
   thumbUrl: text(),
-}, (t) => [unique().on(t.game, t.externalId), index().using("gin", t.listIds)]);
+}, (t) => [unique().on(t.game, t.externalId), index().using("gin", t.listIds), index().on(t.game, t.family)]);
 
 export const printing = pgTable("printing", {
   id: serial().primaryKey(),
@@ -177,3 +186,18 @@ export const loan = pgTable("loan", {
   uniqueIndex("loan_one_request").on(t.copyId, t.borrowerId).where(sql`${t.status} = 'requested'`),
   index().on(t.borrowerId),
 ]);
+
+export const deck = pgTable("deck", {
+  id: serial().primaryKey(),
+  userId: userId(),
+  game: text().notNull(),
+  name: text().notNull(),
+  notes: text().notNull().default(""),
+  shared: boolean().notNull().default(false),
+  /** The cards in order, their flags and the format. Always read and written as a whole. */
+  doc: jsonb().$type<DeckDoc>().notNull(),
+  /** Goes up with each save, so two open tabs can't overwrite each other. */
+  version: integer().notNull().default(1),
+  createdAt: now(),
+  updatedAt: now(),
+}, (t) => [index().on(t.userId)]);

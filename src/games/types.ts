@@ -7,8 +7,20 @@ export interface CatalogCard<Attrs> {
   attributes: Attrs;
   /** Every id this card has in deck lists, preferred one first. */
   listIds: string[];
+  /** The externalId of today's card, which is its own unless this is an old text version. */
+  family: string;
+  formats: Record<string, FormatRule>;
   imageUrl: string | null;
   thumbUrl: string | null;
+}
+
+/** What one format says about one card. */
+export interface FormatRule {
+  /** Most copies in a deck. 0 is forbidden. */
+  limit: number;
+  /** What each copy costs, in formats with points. */
+  points?: number;
+  note?: string;
 }
 
 export interface CatalogPrinting {
@@ -34,6 +46,35 @@ export interface CardFacts {
   stats: { label: string; value: string }[];
   text: string;
 }
+
+/** The deckbuilder's settings for a game. Plain data, because the browser gets it too. */
+export interface DeckSettings {
+  /** The first one is the default. */
+  formats: { id: string; name: string; pointCap?: number }[];
+  /** `any` zones take every card; the others only take cards whose zoneOf is their id. */
+  zones: { id: string; name: string; min: number; max: number; any?: boolean }[];
+  /** The kinds of card counted at the top. */
+  groups: { id: string; name: string; color: string }[];
+  filters: DeckFilter[];
+  flags: { name: string; flags: string[] }[];
+  handSize: number;
+}
+
+/** A search filter on one of the card's attributes. */
+export type DeckFilter = {
+  id: string;
+  label: string;
+  field: string;
+  /** Only shown while these other filters have one of these values. */
+  when?: Record<string, string[]>;
+  /** Hidden while these other filters have one of these values. */
+  unless?: Record<string, string[]>;
+} & (
+  | { kind: "choice"; options: string[] }
+  /** The attribute is a list, and a card must have all the chosen values. */
+  | { kind: "tags"; options: string[] }
+  | { kind: "range" }
+);
 
 /** Cards by zone, as a deck list holds them: one id per copy. */
 export type CardList = Record<string, string[]>;
@@ -61,6 +102,9 @@ export interface GameModule<Attrs = unknown> {
   listFormats: ListFormat[];
   /** Where a card goes in a list, or null if it can't be in one. */
   zoneOf(attributes: Attrs): string | null;
+  /** Which group counts this card, and its part of that group's breakdown. */
+  groupOf(attributes: Attrs): { group: string; part: string } | null;
+  deck: DeckSettings;
 }
 
 /** Checks stored JSON before a module reads it, so callers needn't know its type. */
@@ -68,4 +112,5 @@ export const defineGame = <Attrs>(game: GameModule<Attrs>): GameModule => ({
   ...game,
   describe: (attributes) => game.describe(game.attributes.parse(attributes)),
   zoneOf: (attributes) => game.zoneOf(game.attributes.parse(attributes)),
+  groupOf: (attributes) => game.groupOf(game.attributes.parse(attributes)),
 });

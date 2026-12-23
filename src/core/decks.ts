@@ -1,0 +1,143 @@
+import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { Db } from "@/db";
+import { card, deck, user } from "@/db/schema";
+import { getGame } from "@/games";
+import type { CardList, GameModule } from "@/games/types";
+import { allIds, type Cards, type DeckCard, type DeckDoc, emptyDeck } from "./deck-rules";
+import { UserError } from "./errors";
+import { friendIds } from "./friends";
+import { cardsByListId, parseList } from "./lists";
+
+export function toDeckCard(c: typeof card.$inferSelect): DeckCard {
+  const game = getGame(c.game);
+  const { stats, text, typeLine } = game.describe(c.attributes);
+  const group = game.groupOf(c.attributes);
+  const attributes = c.attributes as Record<string, number | null>;
+  return {
+    id: c.id, name: c.name, typeLine, stats, text, price: c.price, copyKey: c.copyKey, formats: c.formats,
+    zone: game.zoneOf(c.attributes), group: group?.group ?? null, part: group?.part ?? null,
+    values: Object.fromEntries(game.deck.filters.filter((f) => f.kind === "range").map((f) => [f.id, attributes[f.field] ?? null])),
+  };
+}
+
+export async function loadDeckCards(db: Db, ids: number[]): Promise<Cards> {
+  const rows = ids.length ? await db.select().from(card).where(inArray(card.id, [...new Set(ids)])) : [];
+  return Object.fromEntries(rows.map((c) => [c.id, toDeckCard(c)]));
+}
+
+/**
+ * Picks the version of each card a format plays: the old text in Edison, today's in TCG.
+ * Cards the format doesn't allow in any version stay as they are.
+ */
+export async function cardsForFormat(db: Db, gameId: string, ids: number[], format: string) {
+  const given = alias(card, "given");
+  const rows = ids.length
+    ? await db.select({ from: given.id, card }).from(given)
+        .innerJoin(card, and(eq(card.game, given.game), eq(card.family, given.family)))
+        .where(and(eq(given.game, gameId), inArray(given.id, [...new Set(ids)])))
+    : [];
+  const swaps: Record<number, number> = {};
+  const cards: Cards = {};
+  for (const [from, versions] of Map.groupBy(rows, (r) => r.from)) {
+    const best = versions.find((v) => v.card.formats[format]) ?? versions.find((v) => v.card.family === v.card.externalId) ?? versions[0];
+    if (best.card.id !== from) swaps[from] = best.card.id;
+    cards[best.card.id] = toDeckCard(best.card);
+  }
+  return { swaps, cards };
+}
+
+// --- Saved decks ---
+
+const readableBy = (db: Db, viewerId: string) =>
+  or(eq(deck.userId, viewerId), and(eq(deck.shared, true), inArray(deck.userId, friendIds(db, viewerId))));
+
+export const listDecks = (db: Db, viewerId: string) =>
+  db.select({
+    id: deck.id, name: deck.name, game: deck.game, doc: deck.doc, shared: deck.shared, updatedAt: deck.updatedAt,
+    userId: deck.userId, userName: user.name,
+  }).from(deck).innerJoin(user, eq(user.id, deck.userId)).where(readableBy(db, viewerId)).orderBy(desc(deck.updatedAt), asc(deck.id));
+
+export async function getDeck(db: Db, viewerId: string, id: number) {
+  const [row] = await db.select({ deck, userName: user.name }).from(deck).innerJoin(user, eq(user.id, deck.userId))
+    .where(and(eq(deck.id, id), readableBy(db, viewerId)));
+  return row ? { ...row.deck, userName: row.userName } : null;
+}
+
+export async function createDeck(db: Db, userId: string, gameId: string, name: string, doc?: DeckDoc) {
+  const game = getGame(gameId);
+  const [row] = await db.insert(deck).values({ userId, game: game.id, name, doc: doc ?? emptyDeck(game.deck) }).returning({ id: deck.id });
+  return row.id;
+}
+
+export interface DeckSave { name: string; notes: string; shared: boolean; doc: DeckDoc }
+
+/** Saves over exactly the version the browser last saw. Returns the new version. */
+export async function saveDeck(db: Db, userId: string, id: number, version: number, save: DeckSave) {
+  const [old] = await db.select({ game: deck.game }).from(deck).where(and(eq(deck.id, id), eq(deck.userId, userId)));
+  if (!old) throw new UserError("That deck doesn't exist any more.");
+  await checkDoc(db, getGame(old.game), save.doc);
+  const [saved] = await db.update(deck).set({ ...save, version: version + 1, updatedAt: new Date() })
+    .where(and(eq(deck.id, id), eq(deck.userId, userId), eq(deck.version, version))).returning({ version: deck.version });
+  if (!saved) throw new UserError("This deck was changed in another tab or device. Reload to get that version.");
+  return saved.version;
+}
+
+/** The browser enforces the format's rules, because decks may break them. This only keeps nonsense out. */
+async function checkDoc(db: Db, game: GameModule, doc: DeckDoc) {
+  const zones = game.deck.zones.map((z) => z.id);
+  if (!game.deck.formats.some((f) => f.id === doc.format) || Object.keys(doc.zones).some((z) => !zones.includes(z))) {
+    throw new UserError("That deck doesn't fit this game.");
+  }
+  const ids = [...new Set(allIds(doc))];
+  if (ids.length && await db.$count(card, and(eq(card.game, game.id), inArray(card.id, ids))) !== ids.length) {
+    throw new UserError("That deck has cards that don't exist.");
+  }
+}
+
+export async function deleteDeck(db: Db, userId: string, id: number) {
+  const rows = await db.delete(deck).where(and(eq(deck.id, id), eq(deck.userId, userId))).returning({ id: deck.id });
+  if (!rows.length) throw new UserError("That deck doesn't exist any more.");
+}
+
+// --- Deck lists ---
+
+const MAX_CARDS = 300;
+
+/** Reads a deck list into zones, keeping its order, even if it breaks the format's rules. */
+export async function readDeckList(db: Db, text: string, format: string | null) {
+  const { game, list } = parseList(text);
+  const wanted = Object.values(list).flat();
+  if (wanted.length > MAX_CARDS) throw new UserError(`That list has ${wanted.length} cards, too many for a deck.`);
+  const found = await findByListId(db, game.id, wanted);
+  const chosen = format ?? game.deck.formats[0].id;
+  const { swaps, cards } = await cardsForFormat(db, game.id, [...found.values()], chosen);
+  const zones: Record<string, number[]> = Object.fromEntries(game.deck.zones.map((z) => [z.id, []]));
+  for (const [zone, listIds] of Object.entries(list)) {
+    for (const listId of listIds) {
+      const known = found.get(listId);
+      if (known === undefined) continue;
+      const id = swaps[known] ?? known;
+      // Some programs put extra deck cards under main. A card's own zone wins, except in the side deck.
+      const target = game.deck.zones.find((z) => z.id === zone);
+      const home = target?.any ? zone : cards[id].zone;
+      if (home) zones[home].push(id);
+    }
+  }
+  return { game: game.id, format: chosen, zones, cards, unknown: [...new Set(wanted)].filter((id) => !found.has(id)) };
+}
+
+async function findByListId(db: Db, game: string, listIds: string[]) {
+  const cards = await cardsByListId(db, game, listIds);
+  return new Map(cards.flatMap((c) => c.listIds.map((id) => [id, c.id] as const)));
+}
+
+export async function writeDeckList(db: Db, gameId: string, formatId: string, zones: Record<string, number[]>) {
+  const format = getGame(gameId).listFormats.find((f) => f.id === formatId);
+  if (!format) throw new UserError("That format doesn't exist.");
+  const ids = [...new Set(Object.values(zones).flat())];
+  const rows = ids.length ? await db.select({ id: card.id, listIds: card.listIds }).from(card).where(inArray(card.id, ids)) : [];
+  const listId = new Map(rows.map((r) => [r.id, r.listIds[0]]));
+  const list: CardList = Object.fromEntries(Object.entries(zones).map(([zone, z]) => [zone, z.flatMap((id) => listId.get(id) ?? [])]));
+  return format.write(list);
+}

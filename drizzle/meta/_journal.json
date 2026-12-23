@@ -15,6 +15,13 @@
       "when": 1798010421919,
       "tag": "0001_card_lists",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798012472433,
+      "tag": "0002_decks",
+      "breakpoints": true
     }
   ]
 }

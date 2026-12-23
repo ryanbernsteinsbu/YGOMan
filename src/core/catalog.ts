@@ -3,6 +3,7 @@ import type { Db } from "@/db";
 import { card, printing } from "@/db/schema";
 import type { Catalog, GameModule } from "@/games/types";
 import { toSearchName } from "./cards";
+import { cheapest } from "./conditions";
 
 const BATCH = 1000;
 const excluded = (column: string) => sql.raw(`excluded.${column}`);
@@ -13,6 +14,11 @@ export async function saveCatalog(db: Db, game: GameModule, catalog: Catalog<unk
   const printings = new Map(catalog.printings.map((p) => [p.productId, p]));
   if (!cards.size || !printings.size) throw new Error("The catalogue is empty; keeping the old one.");
 
+  const prices = new Map<string, number>();
+  for (const p of printings.values()) {
+    prices.set(p.cardExternalId, Math.min(cheapest(p.prices), prices.get(p.cardExternalId) ?? Infinity));
+  }
+
   await db.transaction(async (tx) => {
     const ids = new Map<string, number>();
     for (const batch of batches([...cards.values()])) {
@@ -22,6 +28,8 @@ export async function saveCatalog(db: Db, game: GameModule, catalog: Catalog<unk
         searchName: toSearchName(c.name),
         attributes: game.attributes.parse(c.attributes),
         typeLine: game.describe(c.attributes).typeLine,
+        rulesText: game.describe(c.attributes).text,
+        price: Number.isFinite(prices.get(c.family)) ? prices.get(c.family) : null,
       }))).onConflictDoUpdate({
         target: [card.game, card.externalId],
         set: {
@@ -31,6 +39,10 @@ export async function saveCatalog(db: Db, game: GameModule, catalog: Catalog<unk
           attributes: excluded("attributes"),
           typeLine: excluded("type_line"),
           listIds: excluded("list_ids"),
+          family: excluded("family"),
+          rulesText: excluded("rules_text"),
+          formats: excluded("formats"),
+          price: excluded("price"),
           imageUrl: excluded("image_url"),
           thumbUrl: excluded("thumb_url"),
         },

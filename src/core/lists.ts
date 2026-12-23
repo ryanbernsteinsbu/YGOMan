@@ -4,46 +4,60 @@ import { card, printing } from "@/db/schema";
 import { games, getGame } from "@/games";
 import type { CardList } from "@/games/types";
 import { addCopies, type CollectionFilter, countCards } from "./collection";
-import { finishesOf } from "./conditions";
+import { isCurrent } from "./cards";
+import { cheapest, finishesOf } from "./conditions";
 import { UserError } from "./errors";
 
-/** Reads a deck list in any format any game knows, and finds its cards. */
-export async function readList(db: Db, text: string) {
+/** Recognises a deck list in any format any game knows. */
+export function parseList(text: string) {
   for (const game of games) {
     for (const format of game.listFormats) {
       const list = format.parse(text);
-      if (list) return findCards(db, game.id, list);
+      if (!list) continue;
+      if (!Object.values(list).some((ids) => ids.length)) throw new UserError("That list has no cards in it.");
+      return { game, list };
     }
   }
   const names = games.flatMap((g) => g.listFormats.map((f) => f.name));
   throw new UserError(`That isn't a list this app can read. It knows ${names.join(" and ")}.`);
 }
 
-async function findCards(db: Db, game: string, list: CardList) {
+export const cardsByListId = (db: Db, game: string, listIds: string[]) =>
+  db.select().from(card).where(and(eq(card.game, game), arrayOverlaps(card.listIds, [...new Set(listIds)]))).orderBy(asc(card.name));
+
+/** Finds the cards of a deck list and the printings each could be, to add them to a collection. */
+export async function readList(db: Db, text: string) {
+  const { game, list } = parseList(text);
   const wanted = Map.groupBy(Object.values(list).flat(), (id) => id);
-  if (!wanted.size) throw new UserError("That list has no cards in it.");
-  const cards = await db.select({ id: card.id, name: card.name, typeLine: card.typeLine, listIds: card.listIds }).from(card)
-    .where(and(eq(card.game, game), arrayOverlaps(card.listIds, [...wanted.keys()]))).orderBy(asc(card.name));
-  const printings = cards.length
-    ? await db.select().from(printing).where(inArray(printing.cardId, cards.map((c) => c.id))).orderBy(asc(printing.code), asc(printing.variant), asc(printing.id))
-    : [];
+  const found = await cardsByListId(db, game.id, [...wanted.keys()]);
+  // What people own is the card itself, whichever version of its text the list named.
+  const copies = new Map<string, number>();
+  for (const c of found) {
+    const n = c.listIds.reduce((sum, id) => sum + (wanted.get(id)?.length ?? 0), 0);
+    copies.set(c.family, (copies.get(c.family) ?? 0) + n);
+  }
+  const cards = await db.select().from(card)
+    .where(and(eq(card.game, game.id), isCurrent, inArray(card.externalId, [...copies.keys()]))).orderBy(asc(card.name));
+  const printings = await db.select().from(printing).where(inArray(printing.cardId, cards.map((c) => c.id)))
+    .orderBy(asc(printing.code), asc(printing.variant), asc(printing.id));
   const byCard = Map.groupBy(printings, (p) => p.cardId);
-  const known = new Set(cards.flatMap((c) => c.listIds));
+  const known = new Set(found.flatMap((c) => c.listIds));
   return {
-    entries: cards.map(({ listIds, ...c }) => {
+    entries: cards.map((c) => {
       const options = byCard.get(c.id) ?? [];
       return {
-        ...c,
-        quantity: listIds.reduce((n, id) => n + (wanted.get(id)?.length ?? 0), 0),
+        id: c.id,
+        name: c.name,
+        typeLine: c.typeLine,
+        quantity: copies.get(c.family)!,
         // Lists don't name a printing. The cheapest is the likeliest, and people can change it.
-        suggested: options.toSorted((a, b) => cheapest(a) - cheapest(b))[0]?.id ?? null,
+        suggested: options.toSorted((a, b) => Math.min(cheapest(a.prices), 1e9) - Math.min(cheapest(b.prices), 1e9))[0]?.id ?? null,
         printings: options.map(({ id, code, variant, label, setName, prices }) => ({ id, code, variant, label, setName, finishes: finishesOf(prices) })),
       };
     }),
     unknown: [...wanted.keys()].filter((id) => !known.has(id)),
   };
 }
-const cheapest = (p: typeof printing.$inferSelect) => Math.min(1e9, ...Object.values(p.prices).flatMap((x) => x ?? []));
 export type ListReading = Awaited<ReturnType<typeof readList>>;
 
 /** Adds several cards at once: all of them, or none if one is wrong. */
