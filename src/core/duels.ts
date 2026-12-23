@@ -1,0 +1,234 @@
+import { randomBytes } from "node:crypto";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Db } from "@/db";
+import { card, duel, user } from "@/db/schema";
+import { getGame } from "@/games";
+import type { DuelBoard } from "@/games/types";
+import type { Cards } from "./deck-rules";
+import { getDeck, loadDeckCards } from "./decks";
+import { cubeParts } from "./draft-rules";
+import { DuelMove, duelView, playDuel, type Seat, startDuel } from "./duel-rules";
+import { UserError } from "./errors";
+import { friendIds } from "./friends";
+
+type Zones = Record<string, number[]>;
+export interface Duelist {
+  id: string;
+  name: string;
+  /** Their own copy, so changing the deck later, or siding here, doesn't touch the other. */
+  deck: { name: string; format: string; zones: Zones } | null;
+  ready: boolean;
+  wins: number;
+  /** Lost the last game, so they choose who starts the next. */
+  lost?: boolean;
+}
+type Row = typeof duel.$inferSelect;
+export interface DuelViewer { id: string; name: string }
+
+export const DuelAction = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("join") }),
+  /** Leaves the waiting room, or declines an invitation. */
+  z.object({ type: z.literal("leave") }),
+  z.object({ type: z.literal("invite"), userId: z.string() }),
+  z.object({ type: z.literal("deck"), deck: z.number().int().positive() }),
+  z.object({ type: z.literal("side"), zones: z.record(z.string(), z.array(z.number().int().positive()).max(1000)) }),
+  z.object({ type: z.literal("ready"), ready: z.boolean() }),
+  z.object({ type: z.literal("move"), as: z.union([z.literal(0), z.literal(1)]), move: DuelMove }),
+  z.object({ type: z.literal("again") }),
+  z.object({ type: z.literal("close") }),
+]);
+export type DuelAction = z.infer<typeof DuelAction>;
+
+const gone = () => new UserError("That duel doesn't exist any more.");
+const seatsOf = (players: Duelist[], id: string) => ([0, 1] as const).filter((seat) => players[seat]?.id === id);
+const isSolo = (players: Duelist[]) => players[0].id === players[1]?.id;
+const boardOf = (row: { game: string }): DuelBoard => {
+  const { duel: board, name } = getGame(row.game);
+  if (!board) throw new UserError(`${name} can't be played here yet.`);
+  return board;
+};
+const partsOf = (game: string, zones: Zones) => cubeParts({ format: "", pointCap: 0, flags: {}, zones }, getGame(game).deck);
+
+async function readDeck(db: Db, userId: string, id: number) {
+  const deck = await getDeck(db, userId, id);
+  if (!deck || deck.kind === "cube") throw new UserError("That deck doesn't exist any more.");
+  if (!partsOf(deck.game, deck.doc.zones).main.length) throw new UserError(`${deck.name} has no cards in its main deck.`);
+  return { game: deck.game, deck: { name: deck.name, format: deck.doc.format, zones: deck.doc.zones } };
+}
+
+const begin = (row: Pick<Row, "game">, players: Duelist[]) => {
+  const parts = players.map((p) => (p.deck ? partsOf(row.game, p.deck.zones) : { main: [], extra: [] }));
+  const chooser: Seat = isSolo(players) ? 0 : players[0].lost ? 0 : players[1].lost ? 1 : Math.random() < 0.5 ? 0 : 1;
+  return startDuel(boardOf(row), [parts[0], parts[1]], chooser, Date.now());
+};
+
+/** Opens a table with your deck: to test alone, against a second deck if you like, or to wait for a friend. */
+export async function createDuel(db: Db, me: DuelViewer, input: { deck: number; solo: boolean; against: number | null; friend: string | null }) {
+  const { game, deck } = await readDeck(db, me.id, input.deck);
+  const token = randomBytes(12).toString("base64url");
+  const player = { id: me.id, name: me.name, deck, ready: false, wins: 0 };
+  if (input.solo) {
+    const second = input.against === null ? null : await readDeck(db, me.id, input.against);
+    if (second && second.game !== game) throw new UserError("Both decks have to be for the same game.");
+    const players: Duelist[] = [player, { ...player, name: second ? "Opponent" : "Nobody", deck: second?.deck ?? null }];
+    await db.insert(duel).values({ token, hostId: me.id, game, players, status: "playing", state: begin({ game }, players) });
+    return token;
+  }
+  boardOf({ game });
+  if (input.friend) await checkFriend(db, me.id, input.friend);
+  await db.insert(duel).values({ token, hostId: me.id, game, players: [player], invited: input.friend ? [input.friend] : [] });
+  return token;
+}
+
+async function checkFriend(db: Db, userId: string, friend: string) {
+  if (!await db.$count(user, and(eq(user.id, friend), inArray(user.id, friendIds(db, userId))))) throw new UserError("You can only invite friends. Send others the link.");
+}
+
+export async function getDuel(db: Db, token: string): Promise<Row | null> {
+  return (await db.select().from(duel).where(eq(duel.token, token)))[0] ?? null;
+}
+
+const sorted = (zones: Zones) => Object.values(zones).flat().sort((a, b) => a - b).join();
+
+export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAction) => db.transaction(async (tx) => {
+  const [row] = await tx.select().from(duel).where(eq(duel.token, token)).for("update");
+  if (!row) throw gone();
+  const save = (values: Partial<Row>) => tx.update(duel).set({ ...values, version: sql`${duel.version} + 1`, updatedAt: new Date() }).where(eq(duel.token, token));
+  const seats = seatsOf(row.players, me.id);
+  const mine = row.players[seats[0]] as Duelist | undefined;
+  const withMine = (change: Partial<Duelist>) => row.players.map((p) => (p.id === me.id ? { ...p, ...change } : p));
+  const waitingOnly = () => { if (row.status !== "waiting") throw new UserError("This game has already started."); };
+  const playersOnly = () => { if (!mine) throw new UserError("You're only watching this duel."); return mine; };
+
+  switch (action.type) {
+    case "join":
+      if (mine) return;
+      waitingOnly();
+      if (row.players.length > 1) throw new UserError("This duel already has two players.");
+      await save({ players: [...row.players, { id: me.id, name: me.name, deck: null, ready: false, wins: 0 }], invited: [] });
+      return;
+    case "leave":
+      if (!mine) { await save({ invited: row.invited.filter((id) => id !== me.id) }); return; }
+      waitingOnly();
+      if (row.hostId === me.id) throw new UserError("You opened this duel. Close it instead.");
+      // The score belongs to these two players.
+      await save({ players: row.players.filter((p) => p !== mine).map((p) => ({ ...p, ready: false, wins: 0, lost: false })) });
+      return;
+    case "invite":
+      playersOnly(); waitingOnly();
+      if (row.hostId !== me.id) throw new UserError("Only the host can do that.");
+      await checkFriend(tx, me.id, action.userId);
+      if (row.players.length < 2 && !row.invited.includes(action.userId)) await save({ invited: [...row.invited, action.userId] });
+      return;
+    case "deck": {
+      playersOnly(); waitingOnly();
+      const { game, deck } = await readDeck(tx, me.id, action.deck);
+      if (game !== row.game) throw new UserError("Both decks have to be for the same game.");
+      await save({ players: withMine({ deck, ready: false }) });
+      return;
+    }
+    case "side": {
+      const { deck } = playersOnly(); waitingOnly();
+      const zones = getGame(row.game).deck.zones;
+      if (!deck || sorted(action.zones) !== sorted(deck.zones)) throw new UserError("Only the cards of your deck can be swapped.");
+      const cards = await loadDeckCards(tx, Object.values(action.zones).flat());
+      const fits = Object.entries(action.zones).every(([id, ids]) => { const zone = zones.find((z) => z.id === id); return zone && (zone.any || ids.every((c) => cards[c]?.zone === id)); });
+      if (!fits) throw new UserError("A card is in the wrong part of the deck.");
+      await save({ players: withMine({ deck: { ...deck, zones: action.zones }, ready: false }) });
+      return;
+    }
+    case "ready": {
+      const { deck } = playersOnly(); waitingOnly();
+      if (action.ready && !(deck && partsOf(row.game, deck.zones).main.length)) throw new UserError("Choose a deck first.");
+      const players = withMine({ ready: action.ready });
+      const start = players.length === 2 && players.every((p) => p.ready);
+      await save({ players, ...(start && { status: "playing", state: begin(row, players) }) });
+      return;
+    }
+    case "move": {
+      playersOnly();
+      if (!seats.includes(action.as)) throw new UserError("That's your opponent's to do.");
+      if (row.status === "waiting" || !row.state) throw new UserError("This game hasn't started yet.");
+      const { move } = action;
+      if (move.do === "token" && !await tx.$count(card, and(eq(card.id, move.id), isToken(row.game)))) throw new UserError("That isn't a token.");
+      const state = playDuel(row.state, boardOf(row), action.as, move);
+      const ended = row.state.winner === null && state.winner !== null;
+      await save({
+        state, ...(ended && { status: "over", players: row.players.map((p, seat) => ({ ...p, ready: false, wins: p.wins + Number(seat === state.winner), lost: seat !== state.winner })) }),
+      });
+      return;
+    }
+    case "again":
+      playersOnly();
+      if (isSolo(row.players)) { await save({ status: "playing", state: begin(row, row.players) }); return; }
+      if (row.status !== "over") throw new UserError("Finish this game first.");
+      await save({ status: "waiting", state: null });
+      return;
+    case "close":
+      playersOnly();
+      await tx.delete(duel).where(eq(duel.token, token));
+  }
+});
+
+const SEEN_EVERY_MS = 5000;
+const AWAY_MS = 15_000;
+
+/** What a browser asks every second: anything new? `after` is the last line of the log it has. */
+export async function pollDuel(db: Db, me: DuelViewer, token: string, known: string | null, after: number, now = Date.now()) {
+  const [head] = await db.select({ version: duel.version, seen: duel.seen, players: sql<{ id: string }[]>`jsonb_path_query_array(${duel.players}, '$[*].id')` }).from(duel).where(eq(duel.token, token));
+  if (!head) return "gone";
+  const ids = head.players as unknown as string[];
+  if (ids.includes(me.id) && now - (head.seen[me.id] ?? 0) >= SEEN_EVERY_MS) {
+    head.seen[me.id] = now;
+    await db.update(duel).set({ seen: sql`${duel.seen} || ${JSON.stringify({ [me.id]: now })}::jsonb` }).where(eq(duel.token, token));
+  }
+  const online = ids.map((id) => now - (head.seen[id] ?? 0) < AWAY_MS);
+  if (`${head.version}.${online.map(Number).join("")}` === known) return "same";
+  const row = await getDuel(db, token);
+  return row ? roomView(db, row, me, online, after) : "gone";
+}
+
+/** What one person may know about a duel. Decks, hands and face-down cards of others never leave the server. */
+export async function roomView(db: Db, row: Row, me: DuelViewer, online: boolean[], after: number) {
+  const seats = seatsOf(row.players, me.id);
+  const mine = row.players[seats[0]] as Duelist | undefined;
+  const invited = row.hostId === me.id && row.invited.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, row.invited)) : [];
+  return {
+    key: `${row.version}.${online.map(Number).join("")}`, version: row.version, status: row.status, seats, invited,
+    isHost: row.hostId === me.id, solo: isSolo(row.players),
+    players: row.players.map((p, seat) => ({ name: p.name, wins: p.wins, ready: p.ready, hasDeck: p.deck !== null, online: online[seat] ?? false })),
+    deck: row.status === "waiting" ? mine?.deck ?? null : null,
+    table: row.status !== "waiting" && row.state ? duelView(row.state, seats, after) : null,
+  };
+}
+export type RoomView = Awaited<ReturnType<typeof roomView>>;
+/** `cards` holds only cards the browser doesn't have yet. */
+export interface DuelUpdate { view: RoomView; cards: Cards }
+
+/** Every card the browser needs to show this. */
+export const cardsIn = ({ table, deck }: RoomView) => [
+  ...Object.values(deck?.zones ?? {}).flat(),
+  ...Object.values(table?.zones ?? {}).flatMap((zone) => zone.cards.flatMap((c) => c.id ?? [])),
+  ...table?.log.flatMap((entry) => entry.ids ?? []) ?? [], ...table?.shown?.ids ?? [],
+];
+
+const plays = (userId: string) => sql`${duel.players} @> ${JSON.stringify([{ id: userId }])}::jsonb`;
+const invitedTo = (userId: string) => and(eq(duel.status, "waiting"), sql`${duel.invited} @> array[${userId}]::text[]`)!;
+
+/** Your duels and invitations, newest first. */
+export const listDuels = async (db: Db, userId: string) =>
+  (await db.select({ token: duel.token, status: duel.status, hostId: duel.hostId, players: duel.players, turn: sql<number | null>`(${duel.state}->>'turn')::int`, updatedAt: duel.updatedAt })
+    .from(duel).where(plays(userId)).orderBy(desc(duel.updatedAt)).limit(30))
+    .map(({ players, ...d }) => ({ ...d, solo: isSolo(players), names: players.map((p) => p.name), decks: players.filter((p) => p.id === userId).map((p) => p.deck?.name ?? null) }));
+
+export const listDuelInvites = (db: Db, userId: string) =>
+  db.select({ token: duel.token, hostName: user.name }).from(duel).innerJoin(user, eq(user.id, duel.hostId)).where(invitedTo(userId)).orderBy(desc(duel.createdAt));
+
+const isToken = (gameId: string) => {
+  const { field, value } = boardOf({ game: gameId }).tokens;
+  return and(eq(card.game, gameId), sql`${card.attributes}->>${field} = ${value}`)!;
+};
+/** Every token there is, to put into play. */
+export const listTokens = (db: Db, gameId: string) =>
+  db.select({ id: card.id, name: card.name }).from(card).where(isToken(gameId)).orderBy(card.name);

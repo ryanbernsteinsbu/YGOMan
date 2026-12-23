@@ -1,6 +1,6 @@
 # Card collection manager: design
 
-Status, 2026-12-23: steps 1 to 6 of the build order are done. Next is deployment.
+Status, 2026-12-23: steps 1 to 7 of the build order are done. Next is deployment.
 
 ## Scope
 
@@ -33,6 +33,7 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 | `loan` | copy, borrower, status, due date, where it goes back to |
 | `deck` | user, kind (deck, cube or drafted), game, name, notes, shared, version, and one JSON document with the format, point cap, cards in order and flags |
 | `draft` | token, host, cube, status, settings, frozen cube, players, invited users, and the state of play |
+| `duel` | token, host, game, status, both players with their own copy of a deck, invited users, and the state of play |
 | `shared_deck` | token, user, kind, game, name, and a frozen copy of the deck document |
 
 Notes:
@@ -106,6 +107,18 @@ Notes:
 - In one event, every opponent can be chosen only once, so nobody is hit by everyone. Events only use cards from the cube: first those in no pack, then copies. If events leave a deck below the smallest main deck, it is filled up at the end with random cards, at most as many as events took.
 - Other ways to draft, such as Winston or Grid, are not built. They would need their own rules file and table.
 
+## Duels
+
+- Its own tab. Alone, against nobody or against a second deck you also play, or against a friend by invitation or link. Anyone else with an account and the link can watch.
+- Everything is done by hand, as in Dueling Book: the app moves cards, keeps secrets and writes a log. It checks no rules.
+- `src/core/duel-rules.ts` is the table as pure functions and knows no game. The zones, phases, life points and ways to play a card are data (`duel` in the game module; `src/games/ygo/duel.ts`), so another game brings its own board.
+- It lives in one locked row and browsers ask for changes every second, like drafts. Whoever does something gets the new table back at once.
+- Each player is only sent what they may know (`duelView`). Hands, decks, face-down cards and the extra deck of the other player leave the server as a number or a card back. Your own deck is only sent while you look through it, and the other player sees that in the log.
+- Every card has a number that changes when its pile is shuffled, so nobody can follow a card through a shuffle.
+- A card always goes to its owner's hand, deck or graveyard, and materials go to the graveyard when their monster leaves. That is all it does by itself.
+- A duel keeps its own copy of each deck. Between games you can swap side deck cards, and the loser chooses who starts.
+- Not built: timers, replays, undo, guests without an account, and Speed or Rush Duel boards.
+
 ## Realize
 
 - Its own tab, for decks and cubes. It counts what you have, what friends can lend and what is missing (`src/core/availability.ts`).
@@ -115,7 +128,7 @@ Notes:
 
 Adding a game means adding one folder and one line in the registry. Core code, core tables and existing games do not change.
 
-See `GameModule` in `src/games/types.ts`. Everything the deckbuilder shows comes from the module's `deck` settings, which are plain data: formats, zones and their sizes, card groups and colours, search filters and when they appear, flags, and hand size. `describe` also names the icons for a card; the pictures live in `public/icons/<game>/`. What a format allows is stored on each card at import, so a new format is new data and not new code.
+See `GameModule` in `src/games/types.ts`. Everything the deckbuilder shows comes from the module's `deck` settings, and everything the duel table shows from its `duel` board. Both are plain data. The deck settings are: formats, zones and their sizes, card groups and colours, search filters and when they appear, flags, and hand size. `describe` also names the icons for a card; the pictures live in `public/icons/<game>/`. What a format allows is stored on each card at import, so a new format is new data and not new code.
 
 ### Check against Magic
 
@@ -206,6 +219,7 @@ src/app/          pages and API
 4. Loans
 5. Deckbuilder, formats and banlists
 6. Cubes and live drafts
-7. Deployment to the cloud server
+7. Duels
+8. Deployment to the cloud server
 
 Later: scanner, Magic, shopping lists, wishlists and trades, collection value.

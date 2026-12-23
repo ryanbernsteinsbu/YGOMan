@@ -1,0 +1,63 @@
+"use client";
+
+import { Check, Hourglass, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { Cards } from "@/core/deck-rules";
+import type { SeenEntry, Signal } from "@/core/duel-rules";
+
+/** One player's name, life points and what they are signalling. */
+export function PlayerBox({ name, wins, online, life, lifeName, active, signal, canChange, onLife }: {
+  name: string; wins: number; online: boolean; life: number; lifeName: string; active: boolean; signal: Signal; canChange: boolean; onLife: (by: number) => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const n = Math.abs(Math.trunc(Number(amount))) || 0;
+  const change = (by: number) => { onLife(by); setAmount(""); };
+  return (
+    <section aria-label={name} className={`panel p-2.5 ${active ? "border-accent" : ""}`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="min-w-0 truncate font-semibold">{name}<span className="text-xs font-normal text-muted">{wins > 0 && ` · ${wins} won`}{!online && " · Away"}</span></h2>
+        <p className="shrink-0 text-2xl font-bold tabular-nums" aria-label={`${life} ${lifeName}`}>{life}<span className="ml-1 text-xs font-normal text-muted">{lifeName}</span></p>
+      </div>
+      {signal && <p role="status" className="flex items-center gap-1 text-sm text-accent [&>svg]:size-4">{signal === "thinking" ? <><Hourglass />Thinking…</> : <><Check />OK, go on</>}</p>}
+      {canChange && (
+        <form className="mt-1.5 flex gap-1" onSubmit={(e) => { e.preventDefault(); if (n) change(-n); }}>
+          <input aria-label={`${lifeName} to add or take from ${name}`} inputMode="numeric" placeholder="1000" className="field min-h-8! w-full min-w-0 py-0! text-sm" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+          <button className="chip" disabled={!n} title="Take this many">−</button>
+          <button type="button" className="chip" disabled={!n} title="Add this many" onClick={() => change(n)}>+</button>
+          <button type="button" className="chip" disabled={life < 1} title="Halve" onClick={() => change(-Math.floor(life / 2))}>½</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function Line({ entry, names, cards, onLook }: { entry: SeenEntry; names: string[]; cards: Cards; onLook: (id: number) => void }) {
+  if (entry.chat) return <p className="rounded-md bg-accent/15 px-2 py-1 break-words"><b>{names[entry.by]}:</b> {entry.text}</p>;
+  const ids = entry.ids ?? [];
+  const link = (id: number, i: number) => <button key={i} type="button" className="link cursor-pointer text-left text-ink" onPointerEnter={() => onLook(id)} onClick={() => onLook(id)}>{cards[id]?.name ?? "a card"}</button>;
+  const parts = entry.text.replace(/@([01])/g, (_, seat) => names[Number(seat)]).split("%");
+  // With one % it stands for all the cards; with more, each stands for one.
+  const shown = (i: number) => (!entry.ids ? (entry.count === 1 || !entry.count ? "a card" : `${entry.count} cards`)
+    : parts.length > 2 ? link(ids[i], i) : ids.flatMap((id, j) => (j ? [", ", link(id, j)] : [link(id, j)])));
+  return <p className="text-muted"><b className="font-medium text-ink">{names[entry.by]}</b> {parts.map((text, i) => <span key={i}>{i > 0 && shown(i - 1)}{text}</span>)}</p>;
+}
+
+export function Log({ log, names, cards, canTalk, onLook, onSay }: { log: SeenEntry[]; names: [string, string]; cards: Cards; canTalk: boolean; onLook: (id: number) => void; onSay: (text: string) => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState("");
+  const last = log.at(-1)?.n;
+  useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [last]);
+  return (
+    <section aria-label="Log and chat" className="panel flex min-h-0 flex-1 flex-col p-2.5 max-lg:h-80 max-lg:flex-none">
+      <div ref={list} role="log" className="grid min-h-0 flex-1 content-start gap-1 overflow-y-auto text-[0.8rem] leading-snug">
+        {log.map((entry) => <Line key={entry.n} entry={entry} names={names} cards={cards} onLook={onLook} />)}
+      </div>
+      {canTalk && (
+        <form className="mt-2 flex gap-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onSay(text); setText(""); } }}>
+          <input aria-label="Message" placeholder="Say something" maxLength={300} className="field min-h-9! w-full min-w-0 text-sm" value={text} onChange={(e) => setText(e.target.value)} />
+          <button className="btn min-h-9! px-2.5!" aria-label="Send"><Send /></button>
+        </form>
+      )}
+    </section>
+  );
+}

@@ -43,6 +43,13 @@
       "when": 1798019756355,
       "tag": "0005_draft_polling",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798023116409,
+      "tag": "0006_duels",
+      "breakpoints": true
     }
   ]
 }

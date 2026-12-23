@@ -107,6 +107,49 @@ export interface ListFormat {
   write?(list: CardList): string;
 }
 
+/** One way to put a card on the table. Plain data, like the rest of the board. */
+export interface DuelPlay {
+  name: string;
+  /** For the log. % is the card. */
+  log: string;
+  /** Which cards it is offered for, by the groups and parts the game's groupOf gives. */
+  groups: string[];
+  parts?: string[];
+  notParts?: string[];
+  /** Where the card may come from. Left out: anywhere. */
+  from?: string[];
+  /** The kinds of zones it uses, preferred first. */
+  slots: string[];
+  /** Goes on top of a card in play, which becomes its material. */
+  onto?: boolean;
+  up: boolean;
+  turned: boolean;
+}
+
+/** The table two people play on. Places are given as their owner sees them; the other side is the mirror image. */
+export interface DuelBoard {
+  life: number;
+  lifeName: string;
+  /** Cards each player starts with. */
+  hand: number;
+  phases: { name: string; short: string }[];
+  columns: number;
+  rows: number;
+  piles: Record<"deck" | "extra" | "grave" | "banished", { name: string; col: number; row: number }>;
+  /** Zones for single cards, in the order they are filled. Both players can use the shared ones. */
+  slots: { id: string; name: string; kind: string; col: number; row: number; shared?: boolean }[];
+  /** What an upright and a turned card are called. Only `turns` kinds of zones have turned cards. */
+  positions: [string, string];
+  turns: string[];
+  /** The range filters shown under a card in play, such as ATK. */
+  stats: { id: string; name: string }[];
+  plays: DuelPlay[];
+  /** Parts of cards that can lie face-up in the extra pile. */
+  faceUpExtra: string[];
+  /** Which attribute, with which value, marks the cards that only exist in play. */
+  tokens: { field: string; value: string };
+}
+
 /**
  * Everything the app needs to know about one game. To add a game, write a module
  * and list it in ./index.ts. Nothing else should need to change.
@@ -129,6 +172,8 @@ export interface GameModule<Attrs = unknown> {
   deck: DeckSettings;
   /** Sudden events for drafts, and who is behind them. */
   draftEvents?: { name: string; list: DraftEvent[] };
+  /** The table for playing by hand. */
+  duel?: DuelBoard;
 }
 
 /** Checks stored JSON before a module reads it, so callers needn't know its type. */

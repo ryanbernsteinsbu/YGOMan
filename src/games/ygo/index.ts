@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineGame } from "../types";
 import { loadCatalog } from "./catalog";
 import { deck, monsterPart } from "./deck";
+import { board } from "./duel";
 import { suggestFlags } from "./flags";
 import { icons, levelName } from "./icons";
 import { csv, ydk, ydke } from "./lists";
@@ -56,6 +57,7 @@ export const ygo = defineGame<YgoAttributes>({
   listFormats: [ydk, ydke, csv],
   deck,
   suggestFlags,
+  duel: board,
   draftEvents: { name: "Pegasus", list: pegasus },
   traitsOf: (a) => ({
     archetype: a.archetypes,

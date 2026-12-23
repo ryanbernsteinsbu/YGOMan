@@ -11,6 +11,7 @@ import * as decks from "@/core/decks";
 import { allIds, type DeckKind } from "@/core/deck-rules";
 import { createDraft as openDraft, saveDraftedDeck as saveDrafted } from "@/core/drafts";
 import { draftViewer } from "@/core/draft-viewer";
+import { actInDuel, createDuel as openDuel } from "@/core/duels";
 import * as friends from "@/core/friends";
 import { type FilterParams, toFilter } from "@/core/filter-params";
 import { warmImages } from "@/core/images";
@@ -124,5 +125,13 @@ export const createDraft = async (cubeId: number) => run(Id, cubeId, async (me, 
     if (cube) after(() => warmImages(db, allIds(cube.doc)).catch(console.error)); // nobody waits for this
     return token;
   });
+const NewDuel = z.object({ deck: Id, solo: z.boolean(), against: Id.nullable(), friend: z.string().max(100).nullable() });
+export const createDuel = async (input: z.infer<typeof NewDuel>) => run(NewDuel, input, async (me, v) => {
+    const token = await openDuel(db, { id: me, name: (await requireUser()).name }, v);
+    const picked = await Promise.all([v.deck, v.against].map((id) => (id === null ? null : decks.getDeck(db, me, id))));
+    after(() => warmImages(db, picked.flatMap((deck) => (deck ? allIds(deck.doc) : []))).catch(console.error)); // nobody waits for this
+    return token;
+  });
+export const closeDuel = async (token: string) => run(z.string().max(50), token, (me, v) => actInDuel(db, { id: me, name: "" }, v, { type: "close" }));
 export const saveDraftedDeck = async (token: string) =>
   run(z.string().max(50), token, async (me, v) => saveDrafted(db, { ...await draftViewer(), userId: me }, v));

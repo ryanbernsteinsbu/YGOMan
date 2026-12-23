@@ -1,4 +1,6 @@
+import { Swords } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { requireUser } from "@/core/auth";
@@ -39,7 +41,7 @@ export default async function Deck({ params }: PageProps<"/decks/[id]">) {
       sets={sets}
       combos={combos}
     >
-      {deck.kind === "cube" && <CubeActions id={deck.id} mine={mine} />}
+      {deck.kind === "cube" ? <CubeActions id={deck.id} mine={mine} /> : game.duel && <Link className="btn mb-4" href={`/duel?deck=${deck.id}`}><Swords />Play this deck</Link>}
     </DeckBuilder>
   );
 }

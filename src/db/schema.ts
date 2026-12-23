@@ -6,6 +6,8 @@ import {
 import { CONDITIONS } from "../core/conditions";
 import type { DeckDoc, DeckKind } from "../core/deck-rules";
 import type { DraftSettings, DraftState, Player } from "../core/draft-rules";
+import type { DuelState } from "../core/duel-rules";
+import type { Duelist } from "../core/duels";
 import type { FormatRule } from "../games/types";
 
 const now = () => timestamp({ withTimezone: true }).notNull().defaultNow();
@@ -215,6 +217,24 @@ export const sharedDeck = pgTable("shared_deck", {
   doc: jsonb().$type<DeckDoc>().notNull(),
   createdAt: now(),
 }, (t) => [index().on(t.userId)]);
+
+/** Two people, or one person testing, playing with their decks by hand. Works like a draft: one row, locked and written whole. */
+export const duel = pgTable("duel", {
+  /** Also the link that lets people join or watch. */
+  token: text().primaryKey(),
+  hostId: userId(),
+  game: text().notNull(),
+  status: text().$type<"waiting" | "playing" | "over">().notNull().default("waiting"),
+  /** The host first. Someone testing alone is in both seats. */
+  players: jsonb().$type<Duelist[]>().notNull(),
+  invited: text().array().notNull().default([]),
+  state: jsonb().$type<DuelState>(),
+  version: integer().notNull().default(1),
+  /** When each player's browser last asked, in ms since 1970, by player id. */
+  seen: jsonb().$type<Record<string, number>>().notNull().default({}),
+  createdAt: now(),
+  updatedAt: now(),
+}, (t) => [index().using("gin", t.players), index().using("gin", t.invited)]);
 
 /** One draft session. Every change locks the row and writes it whole, so two picks can't overwrite each other. */
 export const draft = pgTable("draft", {
