@@ -14,28 +14,32 @@ export function useAutosave(id: number, firstVersion: number, deck: DeckSave, en
   const version = useRef(firstVersion);
   const latest = useRef(deck);
   const saved = useRef(deck);
-  const running = useRef(false);
+  const running = useRef<Promise<boolean>>(null);
 
-  const save = useCallback(async () => {
-    if (running.current) return; // the running save picks up newer changes when it ends
-    running.current = true;
-    try {
-      while (saved.current !== latest.current) {
-        setState("saving");
-        const sending = latest.current;
-        const body = new Blob([JSON.stringify({ version: version.current, ...sending })], { type: "application/json" });
-        // keepalive lets a save finish while the page closes, but browsers refuse it above 64 KB.
-        const res = await fetch(`/api/decks/${id}`, { method: "PUT", body, keepalive: body.size < 60_000 });
-        const reply = await res.json().catch(() => null);
-        if (!res.ok) { setState({ error: reply?.error ?? "The server couldn't save this deck." }); return; }
-        version.current = reply.version;
-        saved.current = sending;
+  /** Saves what isn't saved yet, and tells whether everything is. */
+  const save = useCallback(() => {
+    running.current ??= send().finally(() => { running.current = null; }); // a running save picks up newer changes when it ends
+    return running.current;
+
+    async function send() {
+      try {
+        while (saved.current !== latest.current) {
+          setState("saving");
+          const sending = latest.current;
+          const body = new Blob([JSON.stringify({ version: version.current, ...sending })], { type: "application/json" });
+          // keepalive lets a save finish while the page closes, but browsers refuse it above 64 KB.
+          const res = await fetch(`/api/decks/${id}`, { method: "PUT", body, keepalive: body.size < 60_000 });
+          const reply = await res.json().catch(() => null);
+          if (!res.ok) { setState({ error: reply?.error ?? "The server couldn't save this deck." }); return false; }
+          version.current = reply.version;
+          saved.current = sending;
+        }
+        setState("saved");
+        return true;
+      } catch {
+        setState({ error: "Not saved: the server can't be reached." });
+        return false;
       }
-      setState("saved");
-    } catch {
-      setState({ error: "Not saved: the server can't be reached." });
-    } finally {
-      running.current = false;
     }
   }, [id]);
 
@@ -57,5 +61,5 @@ export function useAutosave(id: number, firstVersion: number, deck: DeckSave, en
     };
   }, [enabled, save, firstVersion, router]);
 
-  return { state, retry: save };
+  return { state, save };
 }

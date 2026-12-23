@@ -1,8 +1,9 @@
 "use client";
 
-import { ChartPie, Copy, Download, FlagOff, Import, Layers, Redo2, RefreshCw, Shapes, Share2, Trash2, Undo2, WandSparkles, X } from "lucide-react";
+import { ChartPie, Copy, Download, FlagOff, FlaskConical, Import, Layers, Redo2, RefreshCw, Shapes, Share2, Trash2, Undo2, WandSparkles, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { cardsForFormat, readDeckList, shareDeck, writeDeckList } from "@/app/actions";
+import { cardsForFormat, createDuel, readDeckList, shareDeck, writeDeckList } from "@/app/actions";
 import { CardImage } from "@/components/card-image";
 import { ListInput, type ListFormatInfo, saveListText } from "@/components/list-text";
 import { useAction } from "@/components/use-action";
@@ -27,7 +28,7 @@ import { useLeaveWarning } from "./use-leave-warning";
 type Step = { do: (doc: DeckDoc) => DeckDoc } | "undo" | "redo";
 const reducer = (h: History<DeckDoc>, step: Step) => (step === "undo" ? undo(h) : step === "redo" ? redo(h) : change(h, step.do(h.now)));
 
-export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, sets, combos, children }: {
+export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initialCards, sets, combos, children }: {
   deck: DeckSave & { id: number; version: number };
   /** Buttons above everything else, for what only cubes can do. */
   children?: ReactNode;
@@ -35,6 +36,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
   viewing: string | null;
   gameId: string;
   game: DeckSettings;
+  canDuel?: boolean;
   lists: ListFormatInfo[];
   initialCards: Cards;
   sets: string[];
@@ -60,6 +62,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
   const dragged = useRef<{ card: DeckCard; from: Place | null } | null>(null);
   const touch = useRef(false);
   const server = useAction();
+  const router = useRouter();
 
   const format = formatOf(doc, game);
   const rules = game.kind ? null : doc.format;
@@ -124,6 +127,12 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
 
   // What a drafted deck doesn't use isn't a side deck, so it stays out of the file.
   const used = (zones: DeckDoc["zones"]) => Object.fromEntries(game.zones.map((z) => [z.id, z.any ? [] : zones[z.id] ?? []]));
+
+  // Saved first, because the duel reads the deck from the server.
+  const test = () => { setMessage(null); server.run(
+    async () => (await saving.save()) ? createDuel({ deck: deck.id, format: rules, solo: true, against: null, friend: null }) : { ok: false, error: "Your latest changes couldn't be saved, so they can't be tested yet." },
+    (token) => router.push(`/duel/${token}`),
+  ); };
 
   function share() {
     // Opened right away, because browsers block tabs that open later than the click.
@@ -222,7 +231,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
           <div className="flex min-h-10 items-center gap-3">
             <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-accent" checked={shared} onChange={(e) => setShared(e.target.checked)} />Friends can view</label>
             <span role="status" className="text-muted">
-              {saving.state === "saved" ? "Saved" : saving.state === "saving" ? "Saving…" : <span className="error">{saving.state.error} <button className="link cursor-pointer" onClick={saving.retry}>Try again</button></span>}
+              {saving.state === "saved" ? "Saved" : saving.state === "saving" ? "Saving…" : <span className="error">{saving.state.error} <button className="link cursor-pointer" onClick={saving.save}>Try again</button></span>}
             </span>
           </div>
         )}
@@ -248,6 +257,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
               {!readOnly && <button className="btn" disabled={!total} title="Guesses flags for cards that have none" onClick={suggestFlags}><WandSparkles />Suggest flags</button>}
               <button className="btn" disabled={!main.length} aria-expanded={breakdown} onClick={() => setBreakdown(!breakdown)}><ChartPie />{breakdown ? "Hide breakdown" : "Breakdown"}</button>
               {game.handSize > 0 && <button className="btn" disabled={main.length < game.handSize} onClick={() => setHand(drawHand(main, game.handSize))}><Layers />Draw {game.handSize}</button>}
+              {canDuel && <button className="btn" disabled={!main.length || server.pending} title="Opens the duel table with this deck and no opponent" onClick={test}><FlaskConical />Test</button>}
               {!readOnly && <button className="btn" aria-expanded={importing} onClick={() => setImporting(!importing)}><Import />Import</button>}
               {lists.map((l) => <button key={l.id} className="btn" disabled={!total || server.pending} onClick={() => exportList(l)}>{l.extension ? <Download /> : <Copy />}{l.extension ? "Download" : "Copy"} {l.name}</button>)}
               {!readOnly && <button className="btn" disabled={!total || server.pending} onClick={share}><Share2 />Share</button>}
