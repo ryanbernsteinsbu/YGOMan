@@ -1,9 +1,9 @@
 "use client";
 
-import { Copy, Download } from "lucide-react";
+import { Copy, Download, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
-import { writeList } from "@/app/actions";
+import { deleteCopies, writeList } from "@/app/actions";
 import { CardViewer } from "@/components/card-viewer";
 import { type ListFormatInfo as Format, saveListText } from "@/components/list-text";
 import type { LocationOption } from "@/components/location-select";
@@ -34,7 +34,13 @@ export function CollectionTable({ rows, entries, cards, params, me, friends, myL
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [open, setOpen] = useState<CollectionRow | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const chosen = rows.filter((r) => picked.has(rowKey(r))); // rows that left the page don't count
+  const [removing, setRemoving] = useState(false);
+  // Lent and promised cards stay, so only free ones of your own can go.
+  const canPick = (row: CollectionRow) => !removing || (row.ownerId === me && row.free > 0);
+  const pickable = rows.filter(canPick);
+  const chosen = pickable.filter((r) => picked.has(rowKey(r))); // rows that left the page don't count
+  const toggle = (key: string) => setPicked((old) => { const next = new Set(old); if (!next.delete(key)) next.add(key); return next; });
+  const setMode = (on: boolean) => { setRemoving(on); setPicked(new Set()); };
 
   const go = (next: FilterParams) => start(() => router.replace(`/collection?${new URLSearchParams(next)}`, { scroll: false }));
 
@@ -82,7 +88,16 @@ export function CollectionTable({ rows, entries, cards, params, me, friends, myL
           {chosen.length ? `${chosen.length} selected` : `${entries.toLocaleString("en-US")} ${entries === 1 ? "entry" : "entries"}, ${cards.toLocaleString("en-US")} ${cards === 1 ? "card" : "cards"}`}
         </p>
         {filtered && <button type="button" className="link mr-auto cursor-pointer text-muted" onClick={() => go({})}>Clear filters</button>}
-        <Export formats={formats} params={params} copyIds={chosen.flatMap((r) => r.copyIds)} none={!entries} />
+        {removing
+          ? (
+            <Remove
+              rows={chosen}
+              onDone={() => { setPicked(new Set()); if (chosen.length === rows.length && params.page) go({ ...params, page: "1" }); }}
+              onClose={() => setMode(false)}
+            />
+          )
+          : <button type="button" className="btn text-danger sm:ml-auto" onClick={() => setMode(true)}><Trash2 />Delete cards</button>}
+        {!removing && <Export formats={formats} params={params} copyIds={chosen.flatMap((r) => r.copyIds)} none={!entries} />}
       </div>
 
       <form
@@ -104,8 +119,9 @@ export function CollectionTable({ rows, entries, cards, params, me, friends, myL
                   type="checkbox"
                   aria-label="Select every entry on this page"
                   className="size-4 accent-accent align-middle"
-                  checked={rows.length > 0 && chosen.length === rows.length}
-                  onChange={(e) => setPicked(new Set(e.target.checked ? rows.map(rowKey) : []))}
+                  disabled={!pickable.length}
+                  checked={pickable.length > 0 && chosen.length === pickable.length}
+                  onChange={(e) => setPicked(new Set(e.target.checked ? pickable.map(rowKey) : []))}
                 />
               </th>
               {heading("name", "Card")}
@@ -149,18 +165,24 @@ export function CollectionTable({ rows, entries, cards, params, me, friends, myL
             {rows.map((row) => {
               const key = rowKey(row);
               return (
-                <tr key={key} className="hover:bg-bg has-[:checked]:bg-accent/10">
+                <tr
+                  key={key}
+                  className={`hover:bg-bg ${removing ? `has-[:checked]:bg-danger/15 ${canPick(row) ? "cursor-pointer" : "opacity-50"}` : "has-[:checked]:bg-accent/10"}`}
+                  // While deleting, a click anywhere on the row selects it.
+                  onClick={(e) => { if (removing && canPick(row) && !(e.target as Element).closest("input")) toggle(key); }}
+                >
                   <td className="pl-3!">
                     <input
                       type="checkbox"
                       aria-label={`Select ${row.name}, ${row.code}`}
                       className="size-4 accent-accent align-middle"
-                      checked={picked.has(key)}
-                      onChange={(e) => setPicked((old) => { const next = new Set(old); if (e.target.checked) next.add(key); else next.delete(key); return next; })}
+                      disabled={!canPick(row)}
+                      checked={canPick(row) && picked.has(key)}
+                      onChange={() => toggle(key)}
                     />
                   </td>
                   <td>
-                    <button type="button" className="cursor-pointer text-left font-medium hover:text-accent hover:underline" onClick={() => setOpen(row)}>{row.name}</button>
+                    <button type="button" className="cursor-pointer text-left font-medium hover:text-accent hover:underline" onClick={() => { if (!removing) setOpen(row); }}>{row.name}</button>
                     {row.hidden && <span className="block text-xs text-muted">Hidden from friends</span>}
                   </td>
                   <td>{row.typeLine}</td>
@@ -191,6 +213,22 @@ export function CollectionTable({ rows, entries, cards, params, me, friends, myL
         </CardViewer>
       )}
     </>
+  );
+}
+
+/** Delete mode: removes the selected entries at once. */
+function Remove({ rows, onDone, onClose }: { rows: CollectionRow[]; onDone: () => void; onClose: () => void }) {
+  const { run, pending, error } = useAction();
+  const ids = rows.flatMap((r) => r.copyIds.slice(0, r.free)); // the free ones come first
+  const kept = rows.reduce((n, r) => n + r.count, 0) - ids.length;
+  const cards = ids.length === 1 ? "1 card" : `${ids.length.toLocaleString("en-US")} cards`;
+  const question = `Delete ${cards} from your collection? This can't be undone.${kept ? ` ${kept} lent or promised to a friend will stay.` : ""}`;
+  return (
+    <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+      {error ? <span role="alert" className="error">{error}</span> : !rows.length && <span className="text-muted">Click the cards you want to delete.</span>}
+      <button type="button" className="btn-danger" disabled={pending || !ids.length} onClick={() => window.confirm(question) && run(() => deleteCopies(ids), onDone)}><Trash2 />Delete {cards}</button>
+      <button type="button" className="btn" onClick={onClose}><X />Stop deleting</button>
+    </div>
   );
 }
 

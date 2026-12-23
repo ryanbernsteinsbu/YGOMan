@@ -77,7 +77,7 @@ const Change = z.object({
 export const updateCopies = async (input: z.infer<typeof Change>) =>
   run(Change, input, (me, { copyIds, ...change }) => collection.updateCopies(db, me, copyIds, change));
 export const deleteCopies = async (copyIds: number[]) =>
-  run(Ids, copyIds, (me, ids) => collection.deleteCopies(db, me, ids));
+  run(z.array(Id).min(1).max(10_000, "Select fewer cards."), copyIds, (me, ids) => collection.deleteCopies(db, me, ids));
 
 const NewLocation = z.object({ name: Name, parentId: Id.nullable() });
 export const addLocation = async (input: z.infer<typeof NewLocation>) =>

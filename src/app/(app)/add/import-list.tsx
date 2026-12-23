@@ -4,6 +4,8 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { addMany, readList } from "@/app/actions";
 import { ListInput } from "@/components/list-text";
+import type { LocationOption } from "@/components/location-select";
+import { LocationPicker } from "@/components/location-picker";
 import { useAction } from "@/components/use-action";
 import type { Condition } from "@/core/conditions";
 import type { ListReading } from "@/core/lists";
@@ -11,7 +13,9 @@ import type { ListReading } from "@/core/lists";
 type Row = ListReading["entries"][number] & { printingId: number | null; finish: string };
 
 /** Adds a whole deck list. Lists don't say which printing a card is, so each one can be checked first. */
-export function ImportList({ locationId, condition }: { locationId: number | null; condition: Condition }) {
+export function ImportList({ locations, locationId, onLocation, condition }: {
+  locations: LocationOption[]; locationId: number | null; onLocation: (id: number | null) => void; condition: Condition;
+}) {
   const { run, pending, error } = useAction();
   const [text, setText] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -81,13 +85,16 @@ export function ImportList({ locationId, condition }: { locationId: number | nul
               </tbody>
             </table>
           </div>
-          <button
-            className="btn-main mt-4"
-            disabled={pending || !total}
-            onClick={() => run(() => addMany(ready), (ids) => { setRows(null); setText(""); setUnknown([]); setDone(`Added ${ids.length} ${ids.length === 1 ? "card" : "cards"} to your collection.`); })}
-          >
-            <Plus />Add {total} {total === 1 ? "card" : "cards"}
-          </button>
+          <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
+            <LocationPicker label="Put them all in" locations={locations} value={locationId} onChange={onLocation} />
+            <button
+              className="btn-main"
+              disabled={pending || !total}
+              onClick={() => run(() => addMany(ready), (ids) => { setRows(null); setText(""); setUnknown([]); setDone(`Added ${ids.length} ${ids.length === 1 ? "card" : "cards"} to ${locations.find((l) => l.id === locationId)?.path ?? "your collection"}.`); })}
+            >
+              <Plus />Add {total} {total === 1 ? "card" : "cards"}
+            </button>
+          </div>
         </>
       )}
     </details>

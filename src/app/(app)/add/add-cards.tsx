@@ -5,7 +5,8 @@ import { useState } from "react";
 import { addCopies, deleteCopies } from "@/app/actions";
 import { CardSearch, PrintingName } from "@/components/card-search";
 import { CardViewer } from "@/components/card-viewer";
-import { type LocationOption, LocationSelect } from "@/components/location-select";
+import type { LocationOption } from "@/components/location-select";
+import { LocationPicker } from "@/components/location-picker";
 import { useAction } from "@/components/use-action";
 import { ImportList } from "./import-list";
 import type { CardDetail, CardHit } from "@/core/cards";
@@ -24,7 +25,7 @@ export function AddCards({ locations }: { locations: LocationOption[] }) {
     <>
       <h1>Add cards</h1>
       <div className="mt-5 flex flex-wrap items-end gap-3">
-        <LocationSelect label="Put them in" locations={locations} value={locationId} onChange={setLocationId} />
+        <LocationPicker label="Put them in" locations={locations} value={locationId} onChange={setLocationId} />
         <label className="label">Condition
           <select className="field" value={condition} onChange={(e) => setCondition(e.target.value as Condition)}>
             {CONDITIONS.map((c) => <option key={c}>{c}</option>)}
@@ -33,7 +34,7 @@ export function AddCards({ locations }: { locations: LocationOption[] }) {
         <p className="pb-2 text-sm text-muted">These stay the same for every card you add.</p>
       </div>
       <div className="mt-6"><CardSearch autoFocus onPick={setPicked} /></div>
-      <ImportList locationId={locationId} condition={condition} />
+      <ImportList locations={locations} locationId={locationId} onLocation={setLocationId} condition={condition} />
 
       {added.length > 0 && (
         <section className="mt-8">
