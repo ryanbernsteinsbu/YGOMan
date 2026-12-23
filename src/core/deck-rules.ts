@@ -51,6 +51,8 @@ export interface DeckCard {
   group: string | null;
   part: string | null;
   formats: Record<string, FormatRule>;
+  /** What the card counts as for each of the game's traits. A trait that can't apply to it is left out. */
+  traits: Record<string, string[]>;
   /** Values of the game's range filters, for sorting. */
   values: Record<string, number | null>;
 }
@@ -65,6 +67,9 @@ export const emptyDeck = (game: DeckSettings): DeckDoc => ({
 
 const zoneIds = (doc: DeckDoc, zone: string) => doc.zones[zone] ?? [];
 export const allIds = (doc: DeckDoc) => Object.values(doc.zones).flat();
+/** The cards someone needs to play this. What a drafted deck doesn't use is left out. */
+export const usedIds = (kind: DeckKind, game: DeckSettings, doc: DeckDoc) =>
+  kind === "drafted" ? game.zones.flatMap((z) => (z.any ? [] : zoneIds(doc, z.id))) : allIds(doc);
 export const formatOf = (doc: DeckDoc, game: DeckSettings) => game.formats.find((f) => f.id === doc.format) ?? game.formats[0];
 
 export const copies = (doc: DeckDoc, cards: Cards, copyKey: string) =>
@@ -77,6 +82,43 @@ export const totalPoints = (doc: DeckDoc, cards: Cards) =>
 export function totalPrice(doc: DeckDoc, cards: Cards) {
   const prices = allIds(doc).map((id) => cards[id].price);
   return { cost: prices.reduce<number>((total, p) => total + (p ?? 0), 0), unknown: prices.filter((p) => p === null).length };
+}
+
+export interface FlagStat { flag: string; count: number; share: number; drawn: number }
+
+/** For each flag, most common first: its share of these cards, and how many a hand has on average. */
+export function flagStats(ids: number[], flags: DeckDoc["flags"], handSize: number): FlagStat[] {
+  const counts = new Map<string, number>();
+  for (const id of ids) for (const f of flags[id] ?? []) counts.set(f, (counts.get(f) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])
+    .map(([flag, count]) => ({ flag, count, share: count / ids.length, drawn: (count / ids.length) * Math.min(handSize, ids.length) }));
+}
+
+const COLORS = 8;
+
+/**
+ * Counts one trait over cards in the order they were picked, most common first. The 8 biggest get a colour slot,
+ * and keep it for as long as they stay among the 8, so colours don't jump around while you draft.
+ */
+export function countTraits(ids: number[], cards: Cards, trait: string) {
+  const counts = new Map<string, number>();
+  const slots = new Map<string, number>();
+  const ranked = () => [...counts].sort((a, b) => b[1] - a[1]);
+  let of = 0;
+  for (const id of ids) {
+    const names = cards[id]?.traits[trait];
+    if (!names) continue;
+    of++;
+    for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
+    const top = ranked().slice(0, COLORS).map(([n]) => n);
+    for (const n of slots.keys()) if (!top.includes(n)) slots.delete(n);
+    for (const n of top) {
+      if (slots.has(n)) continue;
+      const taken = new Set(slots.values());
+      slots.set(n, Array.from({ length: COLORS }, (_, i) => i).find((i) => !taken.has(i))!);
+    }
+  }
+  return { of, values: ranked().map(([name, count]) => ({ name, count, slot: slots.get(name) ?? null })) };
 }
 
 const sum = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;

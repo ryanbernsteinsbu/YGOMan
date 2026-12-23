@@ -54,6 +54,20 @@ test("a card sold in English is in the TCG, even if YGOPRODeck says it isn't", (
   expect(formats({ ...product("Trap Holic", "NEW-EN001"), released: false })).toEqual(["ocg"]);
 });
 
+test("a card has every archetype in its name, and those its text gives it", () => {
+  const cards = [
+    card(1, "Toon World"), card(2, "Perfect Toon World"), card(3, "Cartoon Shade"), card(4, "Toon Skull", [], { desc: 'This card is always treated as an "Archfiend" card.' }),
+    card(5, "Toon Guard", [], { desc: '(This card is not treated as a "Toon" card.)' }), card(6, "Blue-Eyes Toon", [], { archetype: "Blue-Eyes" }),
+    card(7, "Old Rat", [], { archetype: "Recolored counterpart" }), card(9, "Magician of Faith"), card(10, "Oafdragon Magician", [], { archetype: "Magician", desc: 'Add 1 "Magician" monster.' }),
+    card(8, "Search", [], { desc: 'Add 1 “Toon” monster, or 1 "Toon World".', archetype: "Helper" }),
+  ];
+  const found = Object.fromEntries(buildCatalog(cards, []).cards.map((c) => [c.name, c.attributes.archetypes]));
+  expect(found).toEqual({
+    "Toon World": ["Toon"], "Perfect Toon World": ["Toon"], "Cartoon Shade": [], "Toon Skull": ["Archfiend", "Toon"],
+    "Toon Guard": [], "Blue-Eyes Toon": ["Blue-Eyes", "Toon"], "Old Rat": [], "Magician of Faith": [], "Oafdragon Magician": ["Magician"], Search: ["Helper"],
+  });
+});
+
 test("the backup banlist fills in only what YGOPRODeck leaves out", () => {
   const tcg = (banlist_info: YgoproCard["banlist_info"]) =>
     buildCatalog([card(1, "X", [], { banlist_info, misc_info: [{ formats: ["TCG"] }] })], [], undefined, undefined, { tcg: new Map([["1", 0]]), ocg: new Map() }).cards[0].formats.tcg.limit;

@@ -70,6 +70,8 @@ export interface DeckSettings {
   filters: DeckFilter[];
   flags: { name: string; flags: string[] }[];
   handSize: number;
+  /** What a draft counts about your cards. `of` names the cards a trait applies to, and `tag` shows it on each card. */
+  traits: { id: string; name: string; of: string; tag?: boolean; colors?: Record<string, string> }[];
   /** Set by settingsFor, not by games. Cubes and drafted decks have no banlist, copy limits or points. */
   kind?: "cube" | "drafted";
 }
@@ -119,6 +121,8 @@ export interface GameModule<Attrs = unknown> {
   zoneOf(attributes: Attrs): string | null;
   /** Which group counts this card, and its part of that group's breakdown. */
   groupOf(attributes: Attrs): { group: string; part: string } | null;
+  /** The card's values for each of the deck settings' traits. Leave out traits that can't apply to it. */
+  traitsOf(attributes: Attrs): Record<string, string[]>;
   /** Deck flags this card probably deserves, best first. Rough guesses are fine. */
   suggestFlags(attributes: Attrs): string[];
   deck: DeckSettings;
@@ -130,5 +134,6 @@ export const defineGame = <Attrs>(game: GameModule<Attrs>): GameModule => ({
   describe: (attributes) => game.describe(game.attributes.parse(attributes)),
   zoneOf: (attributes) => game.zoneOf(game.attributes.parse(attributes)),
   groupOf: (attributes) => game.groupOf(game.attributes.parse(attributes)),
+  traitsOf: (attributes) => game.traitsOf(game.attributes.parse(attributes)),
   suggestFlags: (attributes) => game.suggestFlags(game.attributes.parse(attributes)),
 });

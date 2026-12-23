@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
 import {
-  addAt, addSuggestedFlags, type Cards, change, type DeckCard, drawHand, emptyDeck, findProblems, move, redo, removeAt, setFlags, sortDeck, start, switchFormat, toggleTag, totalPoints, totalPrice, undo,
+  addAt, addSuggestedFlags, type Cards, change, countTraits, type DeckCard, drawHand, emptyDeck, findProblems, flagStats, move, redo, removeAt, setFlags, sortDeck, start, switchFormat, toggleTag, totalPoints, totalPrice, undo,
   whyNotAdd, whyNotMove,
 } from "@/core/deck-rules";
 import { deck as game } from "@/games/ygo/deck";
 
 const card = (id: number, name: string, more: Partial<DeckCard> = {}): DeckCard => ({
-  id, name, typeLine: "", stats: [], text: "", icons: [], suggestedFlags: [], price: null, copyKey: name, zone: "main", group: "Monster", part: "Effect",
+  id, name, typeLine: "", stats: [], text: "", icons: [], suggestedFlags: [], traits: {}, price: null, copyKey: name, zone: "main", group: "Monster", part: "Effect",
   formats: { tcg: { limit: 3 }, genesys: { limit: 3, points: 30 } }, values: { atk: id * 100 }, ...more,
 });
 const cards: Cards = {
@@ -131,4 +131,23 @@ test("choosing a tag drops the ones no card has with it", () => {
   // Each pair exists here, but not all three together. The latest choices win.
   expect(toggleTag(["Effect", "Tuner"], "Fusion", combos)).toEqual(["Tuner", "Fusion"]);
   expect(toggleTag(["Effect", "Tuner"], "Tuner", combos)).toEqual(["Effect"]);
+});
+
+test("flag shares and averages in an opening hand", () => {
+  const flags = { 1: ["Starter", "Draw"], 2: ["Draw"] };
+  expect(flagStats([1, 1, 2, 3, 3, 3, 3, 3, 3, 3], flags, 5)).toEqual([
+    { flag: "Draw", count: 3, share: 0.3, drawn: 1.5 }, { flag: "Starter", count: 2, share: 0.2, drawn: 1 },
+  ]);
+  expect(flagStats([1, 2], flags, 5)[0].drawn).toBe(2); // a deck smaller than a hand
+  expect(flagStats([], flags, 5)).toEqual([]);
+});
+
+test("traits count per card, and the biggest keep their colour", () => {
+  const known: Cards = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [i, card(i, `${i}`, { traits: i === 10 ? {} : { kin: i ? [`k${i}`] : ["k1", "k9"] } })]));
+  expect(countTraits([1, 10, 0], known, "kin")).toEqual({ of: 2, values: [{ name: "k1", count: 2, slot: 0 }, { name: "k9", count: 1, slot: 1 }] });
+  const eight = [1, 2, 3, 4, 5, 6, 7, 8];
+  const slot = (ids: number[], name: string) => countTraits(ids, known, "kin").values.find((v) => v.name === name)?.slot;
+  expect(slot([...eight, 9], "k9")).toBeNull();
+  expect(slot([...eight, 9, 9], "k9")).toBe(7); // takes over from k8, the last of the ones with 1
+  expect(slot([...eight, 9, 9], "k1")).toBe(0);
 });

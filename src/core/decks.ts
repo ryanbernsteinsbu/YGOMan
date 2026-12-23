@@ -18,7 +18,7 @@ export function toDeckCard(c: typeof card.$inferSelect): DeckCard {
   const attributes = c.attributes as Record<string, number | null>;
   return {
     id: c.id, name: c.name, typeLine, stats, text, icons, suggestedFlags: game.suggestFlags(c.attributes), price: c.price, copyKey: c.copyKey, formats: c.formats,
-    zone: game.zoneOf(c.attributes), group: group?.group ?? null, part: group?.part ?? null,
+    traits: game.traitsOf(c.attributes), zone: game.zoneOf(c.attributes), group: group?.group ?? null, part: group?.part ?? null,
     values: Object.fromEntries(game.deck.filters.filter((f) => f.kind === "range").map((f) => [f.id, attributes[f.field] ?? null])),
   };
 }

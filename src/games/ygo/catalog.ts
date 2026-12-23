@@ -3,6 +3,7 @@ import { z } from "zod";
 import { cachedJson } from "../download";
 import { loadTcgplayer, type TcgProduct } from "../tcgplayer";
 import type { Catalog, CatalogCard } from "../types";
+import { archetypeFinder } from "./archetypes";
 import { type Backup, type CardLimits, loadLimits, loadOldTexts, type OldText, withVersions } from "./formats";
 import type { YgoAttributes } from "./index";
 
@@ -95,11 +96,12 @@ export function buildCatalog(
       prices: p.prices,
     });
   }
-  catalog.cards = source.flatMap((c) => withVersions(toCard(c), c, inEnglish.has(c), goat, oldTexts, backup));
+  const archetypesOf = archetypeFinder(source);
+  catalog.cards = source.flatMap((c) => withVersions(toCard(c, archetypesOf(c)), c, inEnglish.has(c), goat, oldTexts, backup));
   return catalog;
 }
 
-const toCard = (c: YgoproCard): Omit<CatalogCard<YgoAttributes>, "formats"> => ({
+const toCard = (c: YgoproCard, archetypes: string[]): Omit<CatalogCard<YgoAttributes>, "formats"> => ({
   family: String(c.id),
   externalId: String(c.id),
   name: c.name,
@@ -116,7 +118,7 @@ const toCard = (c: YgoproCard): Omit<CatalogCard<YgoAttributes>, "formats"> => (
     kind: c.attribute ? "Monster" : c.frameType === "spell" ? "Spell" : c.frameType === "trap" ? "Trap" : "Other",
     tags: c.attribute ? (c.typeline ?? []).slice(1) : [],
     attribute: c.attribute ?? null,
-    archetype: c.archetype ?? null,
+    archetypes,
     atk: c.atk ?? null,
     def: c.def ?? null,
     level: c.level ?? null,

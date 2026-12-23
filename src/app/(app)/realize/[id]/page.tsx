@@ -3,21 +3,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { compareWithCollections } from "@/core/availability";
 import { requireUser } from "@/core/auth";
-import { allIds } from "@/core/deck-rules";
+import { usedIds } from "@/core/deck-rules";
 import { getDeck } from "@/core/decks";
 import { db } from "@/db";
+import { getGame } from "@/games";
 
 export const metadata: Metadata = { title: "Do I have the cards?" };
 
 const dollars = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
-export default async function CubeCards({ params, searchParams }: PageProps<"/cubes/[id]/cards">) {
+export default async function RealizeOne({ params, searchParams }: PageProps<"/realize/[id]">) {
   const me = await requireUser();
   const id = Number((await params).id);
-  const cube = Number.isInteger(id) && id > 0 && id < 2 ** 31 ? await getDeck(db, me.id, id) : null;
-  if (cube?.kind !== "cube") notFound();
+  const deck = Number.isInteger(id) && id > 0 && id < 2 ** 31 ? await getDeck(db, me.id, id) : null;
+  if (!deck) notFound();
+  const cube = deck.kind === "cube";
   const { show } = await searchParams;
-  const all = await compareWithCollections(db, me.id, allIds(cube.doc));
+  const all = await compareWithCollections(db, me.id, usedIds(deck.kind, getGame(deck.game).deck, deck.doc));
   const total = (of: (c: (typeof all)[number]) => number) => all.reduce((n, c) => n + of(c), 0);
   const [wanted, borrow, missing] = [total((c) => c.wanted), total((c) => c.borrow), total((c) => c.missing)];
   const unpriced = total((c) => (c.price === null ? c.missing : 0));
@@ -30,11 +32,12 @@ export default async function CubeCards({ params, searchParams }: PageProps<"/cu
   const view = views.find((v) => v.id === show) ?? views[0];
   return (
     <>
-      <p className="text-sm"><Link className="link" href={`/cubes/${id}`}>{cube.name}</Link></p>
-      <h1>Do I have the cards?</h1>
+      <p className="text-sm"><Link className="link" href="/realize">Realize</Link></p>
+      <h1>{deck.name}</h1>
+      <p className="mt-1 text-sm"><Link className="link" href={`/${cube ? "cubes" : "decks"}/${id}`}>Open the {cube ? "cube" : "deck"}</Link></p>
       <p className="mt-2 text-muted">
-        {!wanted ? "This cube has no cards yet." : missing ? `Buying what's missing costs about ${dollars(total((c) => c.missing * (c.price ?? 0)))}${unpriced ? `, plus ${unpriced} without a known price` : ""}.` : borrow ? "You can build it if your friends lend you some cards." : "You have everything."}
-        {" "}Any printing counts. Cards you&apos;ve lent out or promised don&apos;t. Cards that are free for every player count once.
+        {!wanted ? `This ${cube ? "cube" : "deck"} has no cards yet.` : missing ? `Buying what's missing costs about ${dollars(total((c) => c.missing * (c.price ?? 0)))}${unpriced ? `, plus ${unpriced} without a known price` : ""}.` : borrow ? "You can build it if your friends lend you some cards." : "You have everything."}
+        {" "}Any printing counts. Cards you&apos;ve lent out or promised don&apos;t.{cube && " Cards that are free for every player count once."}
       </p>
       <nav aria-label="Show" className="mt-5 flex flex-wrap gap-2">
         {views.map((v) => (

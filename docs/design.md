@@ -13,7 +13,6 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 - Any Magic code. The design only has to leave room for it.
 - Non-English cards.
 - Master Duel.
-- Comparing a deck with the collection. Cubes have this already. See "Deck availability".
 
 ## Main ideas
 
@@ -72,7 +71,8 @@ Notes:
 
 ## Deckbuilder
 
-- Decks are plans. Building one never reads the collection.
+- Decks are plans. Building one never reads the collection. The Realize tab does that.
+- Breakdown shows each flag's share of the main deck and the average number in an opening hand (share times hand size).
 - Adding a card is refused if it is forbidden, not in the format, at its copy limit across all zones, or its zone is full. Points only warn.
 - A deck can still break rules after an import, a format change or a new banlist. Every card stays, is marked in red, and can be moved or removed.
 - Changing format swaps each card for the version that format plays.
@@ -91,7 +91,6 @@ Notes:
 
 - A cube is a deck of kind `cube`. It uses the same builder, saving and sharing. `settingsFor` in `deck-rules.ts` turns off the banlist, copy limits and points, and turns the side deck into cards every player gets for free.
 - A cube's format only chooses which cards can be searched and which version of their text is used.
-- The cards page of a cube counts what you have, what friends can lend and what is missing. It works by card, so any printing counts.
 - A draft follows its cube until it starts, and then keeps its own copy.
 - `src/core/draft-rules.ts` holds the draft itself as pure functions: deal, pick, time out, pause. It knows no game: the first zone is drafted in main packs, and other zones in extra packs.
 - The whole state is one database row, locked for each change, so nothing is lost if the server restarts.
@@ -101,17 +100,13 @@ Notes:
 - Who is online and the running timers live in the memory of one server process.
 - Bots are for testing and always take the first card.
 - A drafted deck is a deck of kind `drafted`: no banlist, and the side deck becomes "Not used".
+- The charts count traits, which each game names in its `deck` settings (`traits`). Yu-Gi-Oh has archetypes and attributes. The 8 biggest values have a colour and keep it while they stay among the 8.
 - Other ways to draft, such as Winston or Grid, are not built. They would need their own rules file and table.
 
-## Deck availability (later)
+## Realize
 
-Cubes already have this check, in `src/core/availability.ts`. The same view for decks would sort copies into:
-
-1. Mine and free
-2. Mine, but lent out
-3. A friend's and free (borrowable)
-4. A friend's, but in use
-5. Missing
+- Its own tab, for decks and cubes. It counts what you have, what friends can lend and what is missing (`src/core/availability.ts`).
+- It works by card, so any printing counts. What a drafted deck doesn't use is left out.
 
 ## Game modules (open/closed)
 
@@ -159,6 +154,7 @@ See `GameModule` in `src/games/types.ts`. Everything the deckbuilder shows comes
 - Printings, codes and prices come from TCGplayer, through its public daily copy TCGCSV: 46,728 printings matched.
 - 285 numbered products (0.6%) match no card and are listed in `unmatched.txt` on each import. Most are tokens, German editions and Speed Duel skill cards.
 - 550 cards have no TCGplayer printing, so they can be viewed but not added.
+- Archetypes: a card belongs to every archetype in its name, plus those its text says it is treated as, plus YGOPRODeck's own label (`archetypes.ts`). Checked against EDOPro's list, 98% of what this finds is right. It misses some where only part of a word matches, such as "Evilswarm" for "lswarm".
 - Images are downloaded once, when first viewed, at a limited rate, and served from our server. Their rules forbid repeated hotlinking.
 
 ## Adding cards

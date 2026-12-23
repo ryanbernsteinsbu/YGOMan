@@ -15,7 +15,7 @@ const Attributes = z.object({
   /** For monsters: Effect, Tuner, Pendulum... */
   tags: z.array(z.string()),
   attribute: z.string().nullable(),
-  archetype: z.string().nullable(),
+  archetypes: z.array(z.string()).default([]), // empty until the next import
   atk: z.number().nullable(),
   def: z.number().nullable(),
   level: z.number().nullable(),
@@ -43,7 +43,7 @@ export const ygo = defineGame<YgoAttributes>({
       ["Scale", a.scale],
       ["ATK", isMonster ? points(a.atk) : null],
       ["DEF", isMonster && a.link === null ? points(a.def) : null],
-      ["Archetype", a.archetype],
+      ["Archetype", a.archetypes.join(", ") || null],
     ];
     return {
       typeLine: isMonster ? `${a.race} ${a.type}` : a.type,
@@ -55,6 +55,7 @@ export const ygo = defineGame<YgoAttributes>({
   listFormats: [ydk, ydke, csv],
   deck,
   suggestFlags,
+  traitsOf: (a) => ({ archetype: a.archetypes, ...(a.attribute && { attribute: [a.attribute] }) }),
   groupOf: (a) => (a.kind === "Other" ? null : { group: a.kind, part: a.kind === "Monster" ? monsterPart(a.frame) : a.race }),
   zoneOf: (a) => (a.frame === "token" || a.frame === "skill" ? null : EXTRA_DECK.test(a.frame) ? "extra" : "main"),
 });

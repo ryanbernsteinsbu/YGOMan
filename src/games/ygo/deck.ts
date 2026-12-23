@@ -45,6 +45,16 @@ export const deck: DeckSettings = {
     { name: "Plan", flags: ["Going first", "Going second"] },
   ],
   handSize: 5,
+  traits: [
+    { id: "archetype", name: "Archetypes", of: "cards", tag: true },
+    {
+      id: "attribute", name: "Attributes", of: "monsters",
+      colors: {
+        DARK: "var(--series-7)", LIGHT: "var(--series-4)", EARTH: "var(--series-2)", WATER: "var(--series-1)",
+        FIRE: "var(--series-8)", WIND: "var(--series-6)", DIVINE: "var(--series-5)",
+      },
+    },
+  ],
 };
 
 /** "effect_pendulum" counts as Pendulum, "xyz" as Xyz. */

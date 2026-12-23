@@ -7,11 +7,12 @@ import { ListInput, type ListFormatInfo, saveListText } from "@/components/list-
 import { useAction } from "@/components/use-action";
 import { useStoredFlag } from "@/components/use-stored-flag";
 import {
-  addAt, addSuggestedFlags, allIds, type Cards, change, copies, type DeckCard, type DeckDoc, drawHand, findProblems, formatOf, type History, MAX_ZONE, move, type Place, redo, removeAt,
+  addAt, addSuggestedFlags, allIds, type Cards, change, copies, type DeckCard, type DeckDoc, drawHand, findProblems, flagStats, formatOf, type History, MAX_ZONE, move, type Place, redo, removeAt,
   setFlags, sortDeck, start, switchFormat, totalPoints, totalPrice, undo, whyNotAdd, whyNotMove,
 } from "@/core/deck-rules";
 import type { DeckSave } from "@/core/decks";
 import type { DeckSettings } from "@/games/types";
+import { FlagBreakdown } from "./flag-breakdown";
 import { GRID, GroupCounts } from "./group-counts";
 import { CardDetails } from "./card-details";
 import { CardIcons, HoverWindow, TileFace } from "./card-tile";
@@ -52,6 +53,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
   const [spotlight, setSpotlight] = useState<string | null>(null);
   const [hand, setHand] = useState<number[] | null>(null);
   const [importing, setImporting] = useState(false);
+  const [breakdown, setBreakdown] = useState(false);
   const [listText, setListText] = useState("");
   const dragged = useRef<{ card: DeckCard; from: Place | null } | null>(null);
   const touch = useRef(false);
@@ -149,8 +151,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
   }, [readOnly]);
 
   const main = doc.zones[game.zones[0].id] ?? [];
-  const flagCounts = new Map<string, number>();
-  for (const id of main) for (const f of doc.flags[id] ?? []) flagCounts.set(f, (flagCounts.get(f) ?? 0) + 1);
+  const stats = flagStats(main, doc.flags, game.handSize);
   const points = totalPoints(doc, cards);
   const { cost, unknown } = totalPrice(doc, cards);
 
@@ -243,6 +244,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
               )}
               <button className="btn aria-pressed:border-accent aria-pressed:bg-accent/15" aria-pressed={showIcons} onClick={() => setShowIcons(!showIcons)}>Card icons</button>
               {!readOnly && <button className="btn" disabled={!total} title="Guesses flags for cards that have none" onClick={suggestFlags}>Suggest flags</button>}
+              <button className="btn" disabled={!main.length} aria-expanded={breakdown} onClick={() => setBreakdown(!breakdown)}>Breakdown</button>
               {game.handSize > 0 && <button className="btn" disabled={main.length < game.handSize} onClick={() => setHand(drawHand(main, game.handSize))}>Draw {game.handSize}</button>}
               {!readOnly && <button className="btn" aria-expanded={importing} onClick={() => setImporting(!importing)}>Import</button>}
               {lists.map((l) => <button key={l.id} className="btn" disabled={!total || server.pending} onClick={() => exportList(l)}>{l.extension ? "Download" : "Copy"} {l.name}</button>)}
@@ -255,6 +257,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
               <ListInput text={listText} onText={setListText} pending={server.pending} submit={`Replace ${noun}`} onRead={importList} />
             </div>
           )}
+          {breakdown && main.length > 0 && <FlagBreakdown stats={stats} total={main.length} handSize={game.handSize} />}
           <p role="status" className="mt-2 min-h-5 text-sm text-danger">{message ?? server.error}</p>
 
           {game.zones.map((zone) => {
@@ -289,11 +292,11 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
               <ul className="mt-1 list-disc pl-5">{problems.messages.map((m) => <li key={m}>{m}</li>)}</ul>
             </section>
           )}
-          {flagCounts.size > 0 && (
+          {stats.length > 0 && (
             <section className="mt-4 text-sm" aria-label="Flags">
               <h2 className="font-semibold">Flags in the main deck</h2>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {[...flagCounts].sort((a, b) => b[1] - a[1]).map(([f, n]) => <button key={f} className="chip" aria-pressed={spotlight === f} onClick={() => setSpotlight(spotlight === f ? null : f)}><b className="tabular-nums">{n}</b> {f}</button>)}
+                {stats.map(({ flag: f, count: n }) => <button key={f} className="chip" aria-pressed={spotlight === f} onClick={() => setSpotlight(spotlight === f ? null : f)}><b className="tabular-nums">{n}</b> {f}</button>)}
               </div>
             </section>
           )}

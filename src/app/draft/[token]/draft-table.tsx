@@ -13,6 +13,7 @@ import { useStoredFlag } from "@/components/use-stored-flag";
 import { type DeckCard, emptyDeck, sortDeck } from "@/core/deck-rules";
 import type { DraftView } from "@/core/drafts";
 import type { DeckSettings } from "@/games/types";
+import { TraitChart } from "./trait-chart";
 import type { Act, LiveDraft } from "./use-draft";
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -64,6 +65,7 @@ export function DraftTable({ token, draft: { view, cards, deadline }, game, list
   const sorts = [["picked", "Picked"], ["type", "Type"], ["name", "Name"], ...game.filters.filter((f) => ["level", "atk"].includes(f.id)).map((f) => [f.id, f.label])];
   const press = { onPointerDown: (e: React.PointerEvent) => { touch.current = e.pointerType !== "mouse"; } };
   const showText = (e: React.MouseEvent, card: DeckCard) => { if (touch.current || !e.detail) setLook(card); };
+  const tags = (id: number) => game.traits.flatMap((t) => (t.tag ? cards[id].traits[t.id] ?? [] : []));
   const each = turn ? turn.take + turn.burn : settings.take + settings.burn;
 
   return (
@@ -92,14 +94,14 @@ export function DraftTable({ token, draft: { view, cards, deadline }, game, list
                 return (
                   <li key={`${turn.n}-${place}`} className="@container relative">
                     <button
-                      draggable={!busy} aria-pressed={at >= 0} aria-label={`${cards[id].name}${burnt ? ", throw away" : ""}`} disabled={busy}
+                      draggable={!busy} aria-pressed={at >= 0} aria-label={`${[cards[id].name, ...tags(id)].join(", ")}${burnt ? ", throw away" : ""}`} disabled={busy}
                       className={`relative block w-full cursor-pointer rounded-[4%] ${at < 0 ? "" : burnt ? "ring-4 ring-[#e5281b]" : "ring-4 ring-accent"}`}
                       {...hoverProps(cards[id], hovering)} {...press}
                       onClick={(e) => { showText(e, cards[id]); choose(place); }}
                       onDragStart={(e) => { e.dataTransfer.setData("text/plain", cards[id].name); hovering.close(); dragged.current = place; }}
                       onDragEnd={() => { dragged.current = null; }}
                     >
-                      <TileFace card={cards[id]} format={null} flags={burnt ? ["Throw away"] : []} showIcons={showIcons} />
+                      <TileFace card={cards[id]} format={null} flags={burnt ? ["Throw away"] : tags(id)} showIcons={showIcons} />
                     </button>
                   </li>
                 );
@@ -116,6 +118,7 @@ export function DraftTable({ token, draft: { view, cards, deadline }, game, list
           <button className="btn ml-2 aria-pressed:border-accent aria-pressed:bg-accent/15" aria-pressed={showIcons} onClick={() => setShowIcons(!showIcons)}>Card icons</button>
         </div>
       </div>
+      <div className="mt-3 grid gap-2 md:grid-cols-2">{game.traits.map((t) => <TraitChart key={t.id} trait={t} ids={view.picked} cards={cards} />)}</div>
       {zones.map((zone) => (
         <section key={zone.id} aria-label={zone.name} className="panel mt-2 p-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); drop(); }}>
           <h2 className="mb-2 font-semibold">{zone.name} <span className="text-sm font-normal text-muted tabular-nums">{mine.zones[zone.id].length}</span></h2>
@@ -124,8 +127,8 @@ export function DraftTable({ token, draft: { view, cards, deadline }, game, list
               <ul className={GRID}>
                 {mine.zones[zone.id].map((id, i) => (
                   <li key={`${i}-${id}`} className="@container">
-                    <button className="relative block w-full rounded-[4%]" aria-label={cards[id].name} {...hoverProps(cards[id], hovering)} {...press} onClick={(e) => showText(e, cards[id])}>
-                      <TileFace card={cards[id]} format={null} flags={[]} showIcons={showIcons} />
+                    <button className="relative block w-full rounded-[4%]" aria-label={[cards[id].name, ...tags(id)].join(", ")} {...hoverProps(cards[id], hovering)} {...press} onClick={(e) => showText(e, cards[id])}>
+                      <TileFace card={cards[id]} format={null} flags={tags(id)} showIcons={showIcons} />
                     </button>
                   </li>
                 ))}
