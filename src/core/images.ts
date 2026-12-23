@@ -1,0 +1,34 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { eq } from "drizzle-orm";
+import type { Db } from "@/db";
+import { card } from "@/db/schema";
+
+const DIR = path.resolve(".data/images");
+const downloads = new Map<string, Promise<Buffer>>();
+let gate: Promise<unknown> = Promise.resolve();
+
+/** Serves card art from disk. Each image is fetched from its source once, at most ten a second. */
+export async function cardImage(db: Db, cardId: number, size: "thumb" | "full"): Promise<Buffer | null> {
+  const [found] = await db.select().from(card).where(eq(card.id, cardId));
+  const url = size === "thumb" ? found?.thumbUrl : found?.imageUrl;
+  if (!url) return null;
+  const file = path.join(DIR, found.game, size, encodeURIComponent(found.externalId));
+  return readFile(file).catch(() => {
+    const running = downloads.get(file) ?? download(url, file).finally(() => downloads.delete(file));
+    downloads.set(file, running);
+    return running;
+  });
+}
+
+async function download(url: string, file: string) {
+  await (gate = gate.then(() => sleep(100)));
+  const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  if (!res.ok || !res.headers.get("content-type")?.startsWith("image/")) throw new Error(`${url} answered ${res.status}`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(`${file}.tmp`, bytes);
+  await rename(`${file}.tmp`, file);
+  return bytes;
+}

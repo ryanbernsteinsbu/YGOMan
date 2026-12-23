@@ -1,4 +1,4 @@
-import { aliasedTable, and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { aliasedTable, and, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { card, copy, loan, type loanStatus, printing, user } from "@/db/schema";
 import { visibleTo } from "./collection";
@@ -95,3 +95,9 @@ export const listLoans = (db: Db, userId: string) =>
     .where(or(eq(copy.ownerId, userId), eq(loan.borrowerId, userId)))
     .orderBy(desc(loan.updatedAt), desc(loan.id))
     .limit(200); // shortcut: older history is cut off, add paging when someone passes 200 loans
+
+export const countLoanRequests = async (db: Db, ownerId: string) => {
+  const [row] = await db.select({ n: count() }).from(loan).innerJoin(copy, eq(copy.id, loan.copyId))
+    .where(and(eq(copy.ownerId, ownerId), eq(loan.status, "requested")));
+  return row.n;
+};

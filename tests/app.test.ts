@@ -11,14 +11,14 @@ import { acceptFriend, getFriendCode, listFriends, removeFriend, requestFriend, 
 import { listLoans, moveLoan, requestLoan } from "@/core/loans";
 import { db } from "@/db";
 import { printing, user } from "@/db/schema";
-import { defineGame } from "@/games/types";
+import { type Catalog, defineGame } from "@/games/types";
 
 // A made-up game, nothing like Yu-Gi-Oh. If the core runs it unchanged, the core knows no game.
 const pebbles = defineGame({
   id: "pebbles",
   name: "Pebbles",
   attributes: z.object({ weight: z.number() }),
-  loadCatalog: async () => ({
+  loadCatalog: async (): Promise<Catalog<{ weight: number }>> => ({
     cards: [
       { externalId: "a", name: "Blue-Eyes Pébble", copyKey: "a", attributes: { weight: 3 }, imageUrl: null, thumbUrl: null },
       { externalId: "b", name: "Mud", copyKey: "b", attributes: { weight: 1 }, imageUrl: null, thumbUrl: null },

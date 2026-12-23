@@ -1,11 +1,10 @@
 import { aliasedTable, and, asc, count, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db";
-import { card, copy, type CONDITIONS, loan, location, locationPath, printing, user } from "@/db/schema";
+import { card, copy, loan, location, locationPath, printing, user } from "@/db/schema";
 import { codeMatches, nameMatches } from "./cards";
+import { type Condition, finishesOf } from "./conditions";
 import { UserError } from "./errors";
 import { friendIds } from "./friends";
-
-export type Condition = (typeof CONDITIONS)[number];
 
 /**
  * The one rule for who may see a card. Every query that shows cards must use it:
@@ -95,12 +94,6 @@ export async function addCopies(db: Db, userId: string, input: {
     .returning({ id: copy.id });
   return rows.map((r) => r.id);
 }
-
-/** TCGplayer lists some printings without prices, which leaves their edition unknown. */
-export const finishesOf = (prices: Record<string, number | null>) => {
-  const finishes = Object.keys(prices);
-  return finishes.length ? finishes : ["Normal"];
-};
 
 /** The owner sets condition and visibility. Whoever has the card says where it is kept. */
 export async function updateCopies(db: Db, userId: string, copyIds: number[], change: {

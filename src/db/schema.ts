@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, pgView, serial, text, timestamp, unique, uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { CONDITIONS } from "../core/conditions";
 
 const now = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 
@@ -135,7 +136,6 @@ export const locationPath = pgView("location_path", {
   )
   select id, user_id, path, hidden, ancestors from tree`);
 
-export const CONDITIONS = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"] as const;
 export const condition = pgEnum("condition", CONDITIONS);
 
 /** One row per physical card. */
