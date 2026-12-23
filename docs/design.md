@@ -58,7 +58,7 @@ Notes:
 - Every read of another user's data goes through one server-side visibility check, with tests for strangers, pending requests, friends, former friends and hidden cards.
 - A draft link works for anyone too. Guests type a name and get a cookie; the app only ever shows a hash of it. They reach that draft and its card pictures, and nothing else.
 - Nobody is ever sent another player's picks, not even after the draft.
-- Sign-in is with Google only. Keeping the Google project in Testing mode limits it to listed addresses. Anyone who does get in still sees nothing without an accepted friend request.
+- Sign-in is with Google only. Anyone with a Google account can make an account: Google's test-user list doesn't limit apps that only ask for name and email address. They see nothing without an accepted friend request.
 
 ## Loans
 

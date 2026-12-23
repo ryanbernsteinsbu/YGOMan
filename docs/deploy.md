@@ -13,7 +13,7 @@ npx vercel login
 npx vercel link       # answer yes to create a new project, and keep the settings it suggests
 ```
 
-Nothing is online yet.
+Nothing is online yet. If you already have a `.env.local`, copy it somewhere first, because this command can write online settings into it.
 
 ## 2. Add the Neon database
 
@@ -28,8 +28,9 @@ This gives the app `DATABASE_URL` and `DATABASE_URL_UNPOOLED` by itself.
 
 Your address is on the project's page in Vercel under **Domains**, for example `https://my-cards.vercel.app`. If none shows yet, it's usually the project name followed by `.vercel.app`; check it after step 4.
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), follow "Google sign-in" in the [README](../README.md) if you haven't yet. Then add a second redirect URI to the same client:
+1. In [Google Cloud Console](https://console.cloud.google.com/), follow "Google sign-in" in the [README](../README.md) if you haven't yet. Then add a second redirect URI to the same client, with your own address:
    `https://my-cards.vercel.app/api/auth/callback/google`
+   Google can take from five minutes to a few hours to accept a new one.
 2. In Vercel, open **Settings → Environment Variables** and add these for **Production**:
 
 | Name | Value |
@@ -37,7 +38,9 @@ Your address is on the project's page in Vercel under **Domains**, for example `
 | `BETTER_AUTH_URL` | Your address, without a slash at the end |
 | `BETTER_AUTH_SECRET` | A new random text: run `openssl rand -hex 32`. Don't reuse the local one |
 | `GOOGLE_CLIENT_ID` | From Google |
-| `GOOGLE_CLIENT_SECRET` | From Google |
+| `GOOGLE_CLIENT_SECRET` | From Google, which shows it only once |
+
+The site only picks up new or changed values the next time you put it online.
 
 ## 4. Put it online
 
@@ -73,13 +76,14 @@ When you want new cards, prices, banlists and tournament decks, run `npm run upd
 2. Search for a card. The first picture of each card takes a moment.
 3. Open a draft link in a private window and join as a guest. Both windows should see each other within a few seconds.
 4. Test a deck alone under **Duel**, restart it after a turn, and open its replay under **History**. The replay link should also work in a private window.
+5. Open a duel, click **Copy watch link**, and open that link in a private window. You should see card backs instead of hands.
 
 ## Later: putting changes online
 
 Push to `main` on GitHub. [The pipeline](../.github/workflows/ci.yml) runs the checks and tests, and only if they pass it updates the online tables and the site. Pull requests are checked but don't go online. Set it up once:
 
 1. Create a **private** repository on GitHub, without a README.
-2. In Vercel, open [Account Settings → Tokens](https://vercel.com/account/settings/tokens) and create a token for the team your project is in. It stops working on the date you choose; then make a new one and replace it in step 3.
+2. In Vercel, open [Account Settings → Tokens](https://vercel.com/account/settings/tokens) and create a token. As its scope, choose the team your project is in, not your full account. It stops working on the date you choose; then make a new one and replace it in step 3.
 3. In the GitHub repository, open **Settings → Secrets and variables → Actions → New repository secret**. Name it `VERCEL_TOKEN` and paste the token.
 4. If this isn't the original project, put the two ids from your `.vercel/project.json` in the pipeline file.
 5. Push. The **Actions** tab shows how it goes.
@@ -94,17 +98,19 @@ If an update breaks something, choose an older version under **Deployments** in 
 
 - **Limits.** The free plans allow about 1,000,000 requests a month (Vercel) and 1 GB of data (Neon); the cards take about 0.1 GB. In a draft or a duel, every open page asks for news once a second. So an 8-player draft uses about 29,000 requests an hour, and a duel about 7,200, plus 3,600 for everyone who watches it. Occasional games are no problem; the app stops asking when nobody has looked at a tab for 30 minutes.
 - **Slow first page.** Neon sleeps after 5 quiet minutes. The next visit then takes a little longer.
-- **Backups.** The free plan can only go back 6 hours. For your own copy, run this now and then with the same connection string: `pg_dump "postgresql://…" > backup.sql`
+- **Backups.** The free plan can only go back 6 hours. For your own copy, run this now and then with the same connection string: `pg_dump "postgresql://…" > backup.sql`. `pg_dump` must not be older than the database, which is Postgres 18; `pg_dump --version` shows yours.
 - **Starts empty.** Decks and cubes from your computer don't move along. Download them as YDK and import them online.
 - **Personal use only.** Vercel's free plan doesn't allow commercial use.
-- **Google.** While the consent screen is in **Testing**, only Gmail addresses on your test-user list can sign in. Guests in drafts don't need an account.
+- **Who can sign in.** Anyone with a Google account who finds the address can make an account, but they see nothing of yours until you accept them as a friend. Google's test-user list doesn't stop them, because the app only asks for name and email address. Guests in drafts and people with a watch or replay link don't need an account.
 
 ## If something goes wrong
 
 | What you see | What to do |
 |---|---|
-| Google says `redirect_uri_mismatch` | The address in Google must match exactly, including `https://` and `/api/auth/callback/google` |
-| Sign-in goes to the wrong address | Correct `BETTER_AUTH_URL`, then run `npx vercel --prod` again |
+| Google says `redirect_uri_mismatch` | The address in Google must match exactly, including `https://` and `/api/auth/callback/google`. If it does, wait a while: changes can take a few hours |
+| "Google sign-in isn't set up yet" | Add both Google values for **Production** (step 3), then put the site online again |
+| The **deploy** step on GitHub fails | Check that `VERCEL_TOKEN` is there, belongs to the right team and hasn't expired |
+| Sign-in goes to the wrong address | Correct `BETTER_AUTH_URL`, then put the site online again |
 | No cards in the search | Do step 5 |
 | The build fails at "migrate" | Check that Neon is connected to **Production** (step 2.4) |
 | Anything else | Open **Logs** in Vercel; it keeps the last hour |

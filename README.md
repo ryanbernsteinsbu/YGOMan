@@ -23,12 +23,12 @@ To put it online for your friends, follow [docs/deploy.md](docs/deploy.md). The 
 
 ## Google sign-in
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and set up the OAuth consent screen as **External**.
-2. Leave it in **Testing** and add each friend's Gmail address as a test user. Only people on that list can sign in.
-3. Create an **OAuth client ID** of type **Web application**, with this redirect URI:
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project. Open **Google Auth Platform**, choose **Get started**, and pick **External** as the audience.
+2. The app only asks for name and email address. For such apps [Google doesn't limit sign-in to your test users](https://support.google.com/cloud/answer/15549945), so anyone with a Google account who finds the site can make an account. They see nothing of yours until you accept them as a friend.
+3. Under **Clients**, create a client of type **Web application**, with this redirect URI:
    `http://localhost:3000/api/auth/callback/google`
    [docs/deploy.md](docs/deploy.md) says what to add once the app is online.
-4. Put the client ID and secret in `.env.local` and restart.
+4. Copy the client secret right away, because Google shows it only once. Put the client ID and secret in `.env.local` and restart.
 
 ## Commands
 
