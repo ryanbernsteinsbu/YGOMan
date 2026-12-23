@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft, ArrowRight, ArrowRightLeft, Minus, Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { CardImage } from "@/components/card-image";
 import type { DeckCard, DeckDoc, Place } from "@/core/deck-rules";
@@ -55,18 +56,18 @@ export function CardDetails({ card, place, doc, game, readOnly, onClose, onAdd, 
               {zones.map((z) => (
                 <div key={z.id} className="flex items-center gap-2">
                   <span className="w-24">{z.name}</span>
-                  <button className="btn min-w-10" aria-label={`Remove one from the ${z.name.toLowerCase()}`} disabled={!count(z.id)} onClick={() => { setMessage(null); onRemove({ zone: z.id, index: doc.zones[z.id].lastIndexOf(card.id) }); }}>−</button>
+                  <button className="btn min-w-10" aria-label={`Remove one from the ${z.name.toLowerCase()}`} disabled={!count(z.id)} onClick={() => { setMessage(null); onRemove({ zone: z.id, index: doc.zones[z.id].lastIndexOf(card.id) }); }}><Minus /></button>
                   <span className="w-5 text-center font-semibold tabular-nums">{count(z.id)}</span>
-                  <button className="btn min-w-10" aria-label={`Add one to the ${z.name.toLowerCase()}`} onClick={() => setMessage(onAdd(z.id))}>+</button>
+                  <button className="btn min-w-10" aria-label={`Add one to the ${z.name.toLowerCase()}`} onClick={() => setMessage(onAdd(z.id))}><Plus /></button>
                 </div>
               ))}
               {place && (
                 <div className="flex flex-wrap gap-2">
                   {zones.filter((z) => z.id !== place.zone).map((z) => (
-                    <button key={z.id} className="btn" onClick={() => { const no = onMove(place, { zone: z.id, index: (doc.zones[z.id] ?? []).length }); if (no) setMessage(no); else onClose(); }}>Move to {z.name.toLowerCase()}</button>
+                    <button key={z.id} className="btn" onClick={() => { const no = onMove(place, { zone: z.id, index: (doc.zones[z.id] ?? []).length }); if (no) setMessage(no); else onClose(); }}><ArrowRightLeft />Move to {z.name.toLowerCase()}</button>
                   ))}
-                  <button className="btn" disabled={place.index === 0} onClick={() => onMove(place, { zone: place.zone, index: place.index - 1 })}>Move earlier</button>
-                  <button className="btn" disabled={place.index >= doc.zones[place.zone].length - 1} onClick={() => onMove(place, { zone: place.zone, index: place.index + 2 })}>Move later</button>
+                  <button className="btn" disabled={place.index === 0} onClick={() => onMove(place, { zone: place.zone, index: place.index - 1 })}><ArrowLeft />Move earlier</button>
+                  <button className="btn" disabled={place.index >= doc.zones[place.zone].length - 1} onClick={() => onMove(place, { zone: place.zone, index: place.index + 2 })}><ArrowRight />Move later</button>
                 </div>
               )}
               <p role="status" className="error">{message}</p>
@@ -87,12 +88,12 @@ export function CardDetails({ card, place, doc, game, readOnly, onClose, onAdd, 
           </div>
           <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); const flag = custom.trim(); if (flag && !flags.includes(flag)) onFlags([...flags, flag]); setCustom(""); }}>
             <input aria-label="Your own flag" className="filter max-w-56" placeholder="Your own flag" maxLength={40} value={custom} onChange={(e) => setCustom(e.target.value)} />
-            <button className="btn">Add flag</button>
+            <button className="btn"><Plus />Add flag</button>
           </form>
         </section>
       )}
       {readOnly && flags.length > 0 && <p className="mt-3 border-t border-line pt-3 text-muted">{flags.join(" · ")}</p>}
-      <div className="mt-4 text-right"><button className="btn" onClick={() => dialog.current?.close()}>Close</button></div>
+      <div className="mt-4 text-right"><button className="btn" onClick={() => dialog.current?.close()}><X />Close</button></div>
     </dialog>
   );
 }

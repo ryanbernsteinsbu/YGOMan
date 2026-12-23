@@ -18,6 +18,6 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/api/c
   const image = await cardImage(db, id, size).catch((error) => console.error("Card image failed:", error));
   if (!image) return new Response(null, { status: 404 });
   return new Response(new Uint8Array(image), {
-    headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=2592000" },
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=2592000", "Vercel-CDN-Cache-Control": "max-age=31536000" },
   });
 }

@@ -94,13 +94,14 @@ Notes:
 - A draft follows its cube until it starts, and then keeps its own copy.
 - `src/core/draft-rules.ts` holds the draft itself as pure functions: deal, pick, time out, pause. It knows no game: the first zone is drafted in main packs, and other zones in extra packs.
 - The whole state is one database row, locked for each change, so nothing is lost if the server restarts.
-- Each browser holds one open connection (server-sent events) and gets its own view after every change. Actions are ordinary requests.
+- Each browser asks every second if its view changed (`pollDraft`). The row's `version` makes "no" a cheap answer. A tab nobody has looked at for 30 minutes stops asking until someone looks again.
 - Every pack in hand has a turn number, so a repeated click or a pick that crosses with the timer can't take a card from the next pack.
 - A pack with no choice left is taken automatically.
-- Who is online and the running timers live in the memory of one server process.
+- Who is online (`seen`) and when the next timer runs out (`due`) are in the row too. Whoever asks first after a timer has run out makes the overdue picks. So nothing depends on one long-running server, and it works on Vercel.
 - Bots are for testing and always take the first card.
 - A drafted deck is a deck of kind `drafted`: no banlist, and the side deck becomes "Not used".
-- The charts count traits, which each game names in its `deck` settings (`traits`). Yu-Gi-Oh has archetypes and attributes. The 8 biggest values have a colour and keep it while they stay among the 8.
+- The charts count traits, which each game names in its `deck` settings (`traits`). Yu-Gi-Oh has archetypes, card types and attributes. One bar per trait is cut into slices as wide as their share. The 8 biggest values have a colour and keep it while they stay among the 8.
+- Pegasus mode is a draft setting, off by default. After the draft, everyone sees the same random rule at the same moment, by a clock or when the host says so. The rules are data in the game module (`announcer`), so another game can have its own or none. A rule only comes back once all others were used.
 - Other ways to draft, such as Winston or Grid, are not built. They would need their own rules file and table.
 
 ## Realize
@@ -184,8 +185,8 @@ Deck list formats belong to the game module (`listFormats`, `zoneOf`), so Magic 
 - Next.js and TypeScript, installable on phones
 - Postgres with Drizzle
 - Better Auth for Google sign-in
-- Docker Compose for the server: app, database, and Caddy for HTTPS (not built yet). Check that Caddy passes live draft updates on at once
-- Nightly database backup copied off the server
+- Vercel for the app and Neon for the database; see [deploy.md](deploy.md). Developing still uses the local Postgres from `npm run db`
+- Card pictures: a folder on disk locally. On Vercel its CDN keeps them, because its disk is read-only
 
 ```
 src/core/         game-neutral logic: collection, friends, loans, decks

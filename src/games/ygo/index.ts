@@ -5,6 +5,7 @@ import { deck, monsterPart } from "./deck";
 import { suggestFlags } from "./flags";
 import { icons, levelName } from "./icons";
 import { csv, ydk, ydke } from "./lists";
+import { pegasus } from "./pegasus";
 
 const Attributes = z.object({
   type: z.string(),
@@ -55,7 +56,12 @@ export const ygo = defineGame<YgoAttributes>({
   listFormats: [ydk, ydke, csv],
   deck,
   suggestFlags,
-  traitsOf: (a) => ({ archetype: a.archetypes, ...(a.attribute && { attribute: [a.attribute] }) }),
+  announcer: pegasus,
+  traitsOf: (a) => ({
+    archetype: a.archetypes,
+    ...(a.kind !== "Other" && { type: [a.kind] }),
+    ...(a.attribute && { attribute: [a.attribute] }),
+  }),
   groupOf: (a) => (a.kind === "Other" ? null : { group: a.kind, part: a.kind === "Monster" ? monsterPart(a.frame) : a.race }),
   zoneOf: (a) => (a.frame === "token" || a.frame === "skill" ? null : EXTRA_DECK.test(a.frame) ? "extra" : "main"),
 });

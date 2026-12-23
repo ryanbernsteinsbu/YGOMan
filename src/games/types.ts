@@ -126,6 +126,8 @@ export interface GameModule<Attrs = unknown> {
   /** Deck flags this card probably deserves, best first. Rough guesses are fine. */
   suggestFlags(attributes: Attrs): string[];
   deck: DeckSettings;
+  /** Someone who can announce sudden rules during the duels after a draft. */
+  announcer?: { name: string; rules: string[] };
 }
 
 /** Checks stored JSON before a module reads it, so callers needn't know its type. */

@@ -19,13 +19,15 @@ While developing, the sign-in page also offers test users, so you can try sharin
 
 After pulling changes, run `npm run migrate` and `npm run import -- ygo` again.
 
+To put it online for your friends, follow [docs/deploy.md](docs/deploy.md). The copy on your computer keeps its own database.
+
 ## Google sign-in
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and set up the OAuth consent screen as **External**.
 2. Leave it in **Testing** and add each friend's Gmail address as a test user. Only people on that list can sign in.
 3. Create an **OAuth client ID** of type **Web application**, with this redirect URI:
    `http://localhost:3000/api/auth/callback/google`
-   Add the same path on your real address once the app is online.
+   [docs/deploy.md](docs/deploy.md) says what to add once the app is online.
 4. Put the client ID and secret in `.env.local` and restart.
 
 ## Commands

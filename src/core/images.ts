@@ -5,7 +5,8 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { card } from "@/db/schema";
 
-const DIR = path.resolve(".data/images");
+// Vercel only lets the app write to /tmp, which is often emptied. Its CDN keeps the pictures instead; see the image route.
+const DIR = path.resolve(process.env.VERCEL ? "/tmp/images" : ".data/images");
 const downloads = new Map<string, Promise<Buffer>>();
 let gate: Promise<unknown> = Promise.resolve();
 

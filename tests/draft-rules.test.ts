@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cubeParts, DEFAULTS, type DraftSettings, type DraftState, expire, isDone, pick, type Player, resettle, select, setPaused, startDraft, whyNotStart } from "@/core/draft-rules";
+import { announceRule, cubeParts, DEFAULTS, type DraftSettings, type DraftState, expire, isDone, pick, type Player, resettle, select, setPaused, startDraft, whyNotStart } from "@/core/draft-rules";
 import { emptyDeck, findProblems, settingsFor, whyNotAdd } from "@/core/deck-rules";
 import { getGame } from "@/games";
 
@@ -119,4 +119,12 @@ test("cubes and drafted decks have no banlist, and their own zones", () => {
   expect(findProblems(doc, cards, settings).messages).toEqual([]);
   expect(findProblems(doc, cards, settingsFor("drafted", deck, doc)).messages).toEqual(["Main deck has 4 cards. It needs at least 30."]);
   expect(settingsFor("deck", deck, doc)).toBe(deck);
+});
+
+test("no announced rule comes back before the others were used, nor twice in a row", () => {
+  let state = { unopened: [], round: { n: 1, of: 1, extra: false, size: 0 }, seats: [], held: [], pausedAt: null } as unknown as DraftState;
+  for (let i = 0; i < 60; i++) state = announceRule(state, DEFAULTS, 6, 0);
+  const { past } = state.announced!;
+  for (let i = 0; i < 60; i += 6) expect(past.slice(i, i + 6).toSorted()).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(past.some((r, i) => i > 0 && r === past[i - 1])).toBe(false);
 });

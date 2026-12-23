@@ -2,20 +2,26 @@
   "name": "ygomanager",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:hosted": "([ \"$VERCEL_ENV\" != production ] || npm run migrate) && next build",
     "start": "next start",
     "lint": "eslint",
     "db": "tsx scripts/dev-db.ts",
     "migrate": "drizzle-kit migrate",
     "import": "tsx scripts/import.ts",
+    "import:hosted": "tsx --env-file=.env.hosted scripts/import.ts",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "better-auth": "^1.7.31",
     "drizzle-orm": "^0.45.4",
+    "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "postgres": "^4.3.0",
     "react": "19.3.1",

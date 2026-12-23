@@ -5,7 +5,7 @@ import { compareWithCollections } from "@/core/availability";
 import { saveCatalog } from "@/core/catalog";
 import { addCopies, updateCopies } from "@/core/collection";
 import { copyDeck, createDeck, getDeck, saveDeck } from "@/core/decks";
-import { act, createDraft, type DraftAction, DraftAction as Action, draftView, getDraft, isCardInDraft, listDrafts, listInvites, saveDraftedDeck, tick, type Viewer, writeDraftedList } from "@/core/drafts";
+import { act, createDraft, type DraftAction, DraftAction as Action, draftView, getDraft, isCardInDraft, listDrafts, listInvites, pollDraft, saveDraftedDeck, tick, type Viewer, writeDraftedList } from "@/core/drafts";
 import { acceptFriend, getFriendCode, listFriends, requestFriend } from "@/core/friends";
 import { moveLoan, requestLoan } from "@/core/loans";
 import { db } from "@/db";
@@ -136,11 +136,17 @@ test("the clock picks for people who are away", async () => {
   const token = await room({ timer: 10 });
   await act(db, bob, token, { type: "join" });
   await act(db, ann, token, { type: "start" }, 0);
-  expect(await tick(db, token, 9_999)).toEqual({ changed: false, next: 10_000 });
-  expect(await tick(db, token, 10_000)).toMatchObject({ changed: true });
+  const due = async () => (await getDraft(db, token))!.due?.getTime() ?? null;
+  expect(await due()).toBe(10_000);
+  const before = (await getDraft(db, token))!.version;
+  await tick(db, token, 9_999);
+  expect([(await getDraft(db, token))!.version, await due()]).toEqual([before, 10_000]);
+  await tick(db, token, 10_000);
+  expect((await getDraft(db, token))!.version).toBe(before + 1);
   await act(db, ann, token, { type: "pause", paused: true });
-  expect((await tick(db, token, 1e13)).next).toBeNull();
-  expect(await tick(db, "nope", 0)).toEqual({ changed: false, next: null });
+  await tick(db, token, 1e13);
+  expect(await due()).toBeNull();
+  await tick(db, "nope", 0); // a closed draft is no error
 });
 
 test("guests only get pictures from drafts they play in", async () => {
@@ -175,4 +181,51 @@ test("a cube is compared with your cards, then your friends', then the shop", as
   await updateCopies(db, bob.userId, [his], { hidden: true });
   expect((await check())[0]).toMatchObject({ borrow: 0, missing: 3, friends: [] });
   expect((await check(eve.userId))[0]).toMatchObject({ have: 5, missing: 0, friends: [] });
+});
+
+test("browsers hear of every change once, and see who is there", async () => {
+  const T = 1e12;
+  const token = await room({ timer: 10 });
+  await act(db, bob, token, { type: "join" });
+  const poll = async (who: Viewer, known: string | null, now: number) => {
+    const found = await pollDraft(db, who, token, known, now);
+    if (typeof found === "string") throw new Error(found);
+    return found;
+  };
+  const first = await poll(ann, null, T + 1_000);
+  expect(first.view.players.map((p) => p.online)).toEqual([true, false]);
+  expect(await pollDraft(db, ann, token, first.key, T + 2_000)).toBe("same");
+  await pollDraft(db, bob, token, null, T + 3_000);
+  const second = await poll(ann, first.key, T + 4_000);
+  expect(second.view.players.map((p) => p.online)).toEqual([true, true]);
+  expect((await poll(ann, second.key, T + 30_000)).view.players.map((p) => p.online)).toEqual([true, false]); // Bob closed the page
+  await act(db, ann, token, { type: "start" }, T + 40_000);
+  // Whoever asks first after the time is up makes the overdue picks; two at once make them only once.
+  const picked = await Promise.all([poll(ann, null, T + 50_600), poll(bob, null, T + 50_600)]);
+  expect(picked.map((p) => p.view.picked.length)).toEqual([3, 3]); // the free card, the pick, and the last card of that pack
+  expect(await pollDraft(db, ann, "nope", null)).toBe("gone");
+});
+
+test("announced rules wait for the end of the draft, then come by the clock or from the host", async () => {
+  const rules = getGame("ygo").announcer!.rules;
+  const token = await room({ announcer: true, announceEvery: 5 });
+  await act(db, bob, token, { type: "join" });
+  await act(db, ann, token, { type: "start" });
+  await expect(act(db, ann, token, { type: "announce" })).rejects.toThrow("after a draft");
+  for (let i = 0; i < 20 && (await getDraft(db, token))!.status !== "done"; i++) { await pickFirst(token, ann); await pickFirst(token, bob); }
+  await expect(act(db, bob, token, { type: "announce" })).rejects.toThrow();
+  expect((await view(token, bob)).announcements).toMatchObject({ count: 0, msLeft: null, rules: [] });
+  await act(db, ann, token, { type: "clock", on: true }, 0);
+  await pollDraft(db, bob, token, null, 299_000);
+  expect((await view(token, bob)).announcements!.count).toBe(0);
+  await pollDraft(db, bob, token, null, 301_000);
+  const [hers, his] = [(await view(token, ann)).announcements!, (await view(token, bob)).announcements!];
+  expect(hers.rules).toEqual(his.rules);
+  expect(rules).toContain(hers.rules[0]);
+  await act(db, ann, token, { type: "clock", on: false });
+  await act(db, ann, token, { type: "announce" });
+  expect((await view(token, ann)).announcements).toMatchObject({ count: 2, msLeft: null });
+
+  const without = await room({ bots: 1 });
+  expect((await view(without, ann)).announcements).toBeNull();
 });

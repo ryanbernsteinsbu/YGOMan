@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartPie, Copy, Download, FlagOff, Import, Layers, Redo2, RefreshCw, Shapes, Share2, Trash2, Undo2, WandSparkles, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { cardsForFormat, readDeckList, shareDeck, writeDeckList } from "@/app/actions";
 import { CardImage } from "@/components/card-image";
@@ -7,7 +8,7 @@ import { ListInput, type ListFormatInfo, saveListText } from "@/components/list-
 import { useAction } from "@/components/use-action";
 import { useStoredFlag } from "@/components/use-stored-flag";
 import {
-  addAt, addSuggestedFlags, allIds, type Cards, change, copies, type DeckCard, type DeckDoc, drawHand, findProblems, flagStats, formatOf, type History, MAX_ZONE, move, type Place, redo, removeAt,
+  addAt, addSuggestedFlags, allIds, type Cards, change, copies, type DeckCard, type DeckDoc, drawHand, emptyDeck, findProblems, flagStats, formatOf, type History, MAX_ZONE, move, type Place, redo, removeAt,
   setFlags, sortDeck, start, switchFormat, totalPoints, totalPrice, undo, whyNotAdd, whyNotMove,
 } from "@/core/deck-rules";
 import type { DeckSave } from "@/core/decks";
@@ -18,6 +19,7 @@ import { CardDetails } from "./card-details";
 import { CardIcons, HoverWindow, TileFace } from "./card-tile";
 import { DeckSearch } from "./deck-search";
 import { SearchPanel } from "./search-panel";
+import { TraitChart } from "./trait-chart";
 import { useAutosave } from "./use-autosave";
 import { hoverProps, useHover } from "./use-hover";
 import { useLeaveWarning } from "./use-leave-warning";
@@ -238,17 +240,17 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
             <div className="flex flex-wrap gap-1.5">
               {!readOnly && (
                 <>
-                  <button className="btn" disabled={!history.past.length} onClick={() => { setMessage(null); dispatch("undo"); }}>Undo</button>
-                  <button className="btn" disabled={!history.future.length} onClick={() => { setMessage(null); dispatch("redo"); }}>Redo</button>
+                  <button className="btn" disabled={!history.past.length} onClick={() => { setMessage(null); dispatch("undo"); }}><Undo2 />Undo</button>
+                  <button className="btn" disabled={!history.future.length} onClick={() => { setMessage(null); dispatch("redo"); }}><Redo2 />Redo</button>
                 </>
               )}
-              <button className="btn aria-pressed:border-accent aria-pressed:bg-accent/15" aria-pressed={showIcons} onClick={() => setShowIcons(!showIcons)}>Card icons</button>
-              {!readOnly && <button className="btn" disabled={!total} title="Guesses flags for cards that have none" onClick={suggestFlags}>Suggest flags</button>}
-              <button className="btn" disabled={!main.length} aria-expanded={breakdown} onClick={() => setBreakdown(!breakdown)}>Breakdown</button>
-              {game.handSize > 0 && <button className="btn" disabled={main.length < game.handSize} onClick={() => setHand(drawHand(main, game.handSize))}>Draw {game.handSize}</button>}
-              {!readOnly && <button className="btn" aria-expanded={importing} onClick={() => setImporting(!importing)}>Import</button>}
-              {lists.map((l) => <button key={l.id} className="btn" disabled={!total || server.pending} onClick={() => exportList(l)}>{l.extension ? "Download" : "Copy"} {l.name}</button>)}
-              {!readOnly && <button className="btn" disabled={!total || server.pending} onClick={share}>Share</button>}
+              <button className="btn aria-pressed:border-accent aria-pressed:bg-accent/15" aria-pressed={showIcons} onClick={() => setShowIcons(!showIcons)}><Shapes />Card icons</button>
+              {!readOnly && <button className="btn" disabled={!total} title="Guesses flags for cards that have none" onClick={suggestFlags}><WandSparkles />Suggest flags</button>}
+              <button className="btn" disabled={!main.length} aria-expanded={breakdown} onClick={() => setBreakdown(!breakdown)}><ChartPie />{breakdown ? "Hide breakdown" : "Breakdown"}</button>
+              {game.handSize > 0 && <button className="btn" disabled={main.length < game.handSize} onClick={() => setHand(drawHand(main, game.handSize))}><Layers />Draw {game.handSize}</button>}
+              {!readOnly && <button className="btn" aria-expanded={importing} onClick={() => setImporting(!importing)}><Import />Import</button>}
+              {lists.map((l) => <button key={l.id} className="btn" disabled={!total || server.pending} onClick={() => exportList(l)}>{l.extension ? <Download /> : <Copy />}{l.extension ? "Download" : "Copy"} {l.name}</button>)}
+              {!readOnly && <button className="btn" disabled={!total || server.pending} onClick={share}><Share2 />Share</button>}
             </div>
           </div>
           {importing && (
@@ -257,7 +259,12 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
               <ListInput text={listText} onText={setListText} pending={server.pending} submit={`Replace ${noun}`} onRead={importList} />
             </div>
           )}
-          {breakdown && main.length > 0 && <FlagBreakdown stats={stats} total={main.length} handSize={game.handSize} />}
+          {breakdown && main.length > 0 && (
+            <div className="mt-3 grid gap-2">
+              {!game.kind && <FlagBreakdown stats={stats} total={main.length} handSize={game.handSize} />}
+              <div className="grid gap-2 xl:grid-cols-3">{game.traits.map((t) => <TraitChart key={t.id} trait={t} ids={main} cards={cards} />)}</div>
+            </div>
+          )}
           <p role="status" className="mt-2 min-h-5 text-sm text-danger">{message ?? server.error}</p>
 
           {game.zones.map((zone) => {
@@ -303,6 +310,22 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
           {!(readOnly && !notes) && <label className="label mt-4">{noun === "cube" ? "House rules and notes. Everyone in a draft sees these." : "Notes"}
             <textarea className="field w-full" rows={6} maxLength={20_000} disabled={readOnly} placeholder={readOnly ? "" : noun === "cube" ? "All monsters count as every type, best of 3…" : "Combos, side deck plans, things to test…"} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </label>}
+          {!readOnly && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                className="btn-danger" disabled={!Object.values(doc.flags).some((f) => f.length)}
+                onClick={() => window.confirm(`Remove every flag from this ${noun}? Until you leave this page, Undo brings them back.`) && edit((d) => ({ ...d, flags: {} }))}
+              >
+                <FlagOff />Clear all flags
+              </button>
+              <button
+                className="btn-danger" disabled={!total}
+                onClick={() => window.confirm(`Remove all ${total} cards and their flags from this ${noun}? Until you leave this page, Undo brings them back.`) && edit((d) => ({ ...d, zones: emptyDeck(game).zones, flags: {} }))}
+              >
+                <Trash2 />Clear {noun}
+              </button>
+            </div>
+          )}
         </div>
 
         {!readOnly && (
@@ -354,7 +377,7 @@ function Hand({ cards, showIcons, onDraw, onClose }: { cards: DeckCard[]; showIc
       <ul className="my-4 grid grid-cols-3 gap-2 sm:grid-cols-5">
         {cards.map((c, i) => <li key={i} className="text-center text-xs"><span className="relative mb-1 block"><CardImage cardId={c.id} size="full" className="w-full" />{showIcons && <span aria-hidden className="absolute inset-x-0 bottom-0"><CardIcons card={c} /></span>}</span>{c.name}</li>)}
       </ul>
-      <div className="flex justify-end gap-2"><button className="btn" onClick={() => dialog.current?.close()}>Close</button><button className="btn-main" onClick={onDraw}>Draw again</button></div>
+      <div className="flex justify-end gap-2"><button className="btn" onClick={() => dialog.current?.close()}><X />Close</button><button className="btn-main" onClick={onDraw}><RefreshCw />Draw again</button></div>
     </dialog>
   );
 }

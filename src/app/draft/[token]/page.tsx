@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { ThemeButton } from "@/components/theme-button";
 import { currentUser } from "@/core/auth";
 import { getDraft } from "@/core/drafts";
 import { listFriends } from "@/core/friends";
@@ -24,7 +25,7 @@ export default async function Draft({ params }: PageProps<"/draft/[token]">) {
   const friends = me?.id === draft.hostId ? (await listFriends(db, me.id)).friends.map(({ id, name }) => ({ id, name })) : [];
   return (
     <main className="px-4 py-5">
-      <Link className="mb-4 inline-block text-sm font-semibold" href={me ? "/cubes" : "/"}>{me ? "Back to cubes" : "Card collection"}</Link>
+      <div className="mb-4 flex items-center justify-between"><Link className="text-sm font-semibold" href={me ? "/cubes" : "/"}>{me ? "Back to cubes" : "Card collection"}</Link><ThemeButton /></div>
       <DraftRoom token={token} game={game.deck} lists={exportFormats(game)} friends={friends} signedIn={Boolean(me)} />
     </main>
   );

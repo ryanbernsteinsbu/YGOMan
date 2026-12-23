@@ -1,10 +1,12 @@
 "use client";
 
+import { ChartPie, Check, Copy, Download, LogIn, MousePointerClick, Pause, Play, Shapes, SquarePen, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { CardFacts, HoverWindow, TileFace } from "@/app/(app)/decks/[id]/card-tile";
 import { GRID, GroupCounts } from "@/app/(app)/decks/[id]/group-counts";
+import { TraitChart } from "@/app/(app)/decks/[id]/trait-chart";
 import { hoverProps, useHover } from "@/app/(app)/decks/[id]/use-hover";
 import { saveDraftedDeck } from "@/app/actions";
 import { type ListFormatInfo, saveListText } from "@/components/list-text";
@@ -13,18 +15,20 @@ import { useStoredFlag } from "@/components/use-stored-flag";
 import { type DeckCard, emptyDeck, sortDeck } from "@/core/deck-rules";
 import type { DraftView } from "@/core/drafts";
 import type { DeckSettings } from "@/games/types";
-import { TraitChart } from "./trait-chart";
+import { Announcements } from "./announcements";
+import { useSecondsLeft } from "./countdown";
 import type { Act, LiveDraft } from "./use-draft";
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** The draft itself: the pack in hand above, and the cards you have below. */
-export function DraftTable({ token, draft: { view, cards, deadline }, game, lists, signedIn, act }: {
+export function DraftTable({ token, draft: { view, cards, received }, game, lists, signedIn, act }: {
   token: string; draft: LiveDraft; game: DeckSettings; lists: ListFormatInfo[]; signedIn: boolean; act: Act;
 }) {
   const { turn, settings, round } = view;
   const { hover, control: hovering } = useHover();
   const [showIcons, setShowIcons] = useStoredFlag("card-icons");
+  const [breakdown, setBreakdown] = useStoredFlag("draft-breakdown", true);
   const [choice, setChoice] = useState<{ turn: number; places: number[] } | null>(null);
   const [sending, setSending] = useState<number | null>(null);
   const [sort, setSort] = useState("picked");
@@ -73,6 +77,7 @@ export function DraftTable({ token, draft: { view, cards, deadline }, game, list
       {view.status === "done"
         ? <Finished token={token} lists={lists} signedIn={signedIn} mainMin={settings.mainMin} />
         : <Seats view={view} act={act} />}
+      {view.announcements && <Announcements announcements={view.announcements} received={received} isHost={view.isHost} act={act} />}
 
       {view.status === "drafting" && round && (
         <section aria-label="Pack" className="panel mt-3 p-3">
@@ -81,9 +86,9 @@ export function DraftTable({ token, draft: { view, cards, deadline }, game, list
               Pack {round.n} of {round.of}{round.extra && ` (${zones[1]?.name.toLowerCase()})`}
               {turn && round.size > 0 && <span className="font-normal text-muted"> · Pick {Math.floor((round.size - turn.pack.length) / each) + 1} of {Math.ceil(round.size / each)}</span>}
             </h2>
-            {turn && deadline !== null && !view.paused && <Countdown key={turn.n} deadline={deadline} of={settings.timer} />}
+            {turn && turn.msLeft !== null && !view.paused && <Countdown key={turn.n} deadline={received + turn.msLeft} of={settings.timer} />}
             {turn && <p className="text-sm text-muted">{turn.burn ? `Choose ${count(turn.take, "card")} to keep, then ${count(turn.burn, "card")} to throw away.` : turn.take > 1 ? `Choose ${turn.take} cards.` : ""}</p>}
-            {turn && <button className="btn-main ml-auto min-h-12! px-8!" disabled={!ready} onClick={() => take(chosen)}>{size === 1 ? "Take card" : `Confirm ${chosen.length} of ${size}`}</button>}
+            {turn && <button className="btn-main ml-auto min-h-12! px-8!" disabled={!ready} onClick={() => take(chosen)}><Check />{size === 1 ? "Take card" : `Confirm ${chosen.length} of ${size}`}</button>}
           </div>
           {view.paused && <p className="py-3 text-center font-semibold">The host paused the draft.</p>}
           {turn ? (
@@ -115,10 +120,11 @@ export function DraftTable({ token, draft: { view, cards, deadline }, game, list
         <GroupCounts ids={mine.zones[zones[0].id]} cards={cards} groups={game.groups} />
         <div className="flex flex-wrap items-center gap-1 text-sm text-muted">Sort
           {sorts.map(([by, label]) => <button key={by} className="chip" aria-pressed={sort === by} onClick={() => setSort(by)}>{label}</button>)}
-          <button className="btn ml-2 aria-pressed:border-accent aria-pressed:bg-accent/15" aria-pressed={showIcons} onClick={() => setShowIcons(!showIcons)}>Card icons</button>
+          <button className="btn ml-2 aria-pressed:border-accent aria-pressed:bg-accent/15" aria-pressed={showIcons} onClick={() => setShowIcons(!showIcons)}><Shapes />Card icons</button>
+          <button className="btn" aria-expanded={breakdown} onClick={() => setBreakdown(!breakdown)}><ChartPie />{breakdown ? "Hide breakdown" : "Breakdown"}</button>
         </div>
       </div>
-      <div className="mt-3 grid gap-2 md:grid-cols-2">{game.traits.map((t) => <TraitChart key={t.id} trait={t} ids={view.picked} cards={cards} />)}</div>
+      {breakdown && <div className="mt-3 grid gap-2 lg:grid-cols-3">{game.traits.map((t) => <TraitChart key={t.id} trait={t} ids={view.picked} cards={cards} />)}</div>}
       {zones.map((zone) => (
         <section key={zone.id} aria-label={zone.name} className="panel mt-2 p-3" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); drop(); }}>
           <h2 className="mb-2 font-semibold">{zone.name} <span className="text-sm font-normal text-muted tabular-nums">{mine.zones[zone.id].length}</span></h2>
@@ -143,8 +149,8 @@ export function DraftTable({ token, draft: { view, cards, deadline }, game, list
         <section aria-label="Card text" className="fixed inset-x-0 bottom-0 z-30 flex max-h-[42dvh] flex-col gap-3 border-t border-line bg-panel p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm shadow-[0_-8px_30px_rgb(0_0_0/0.25)]">
           <div className="min-h-0 overflow-y-auto"><CardFacts card={look} format={null} /></div>
           <div className="flex justify-end gap-2">
-            <button className="btn" onClick={() => setLook(null)}>Close</button>
-            {ready && turn && chosen.some((p) => turn.pack[p] === look.id) && <button className="btn-main" onClick={() => take(chosen)}>{size === 1 ? "Take card" : "Confirm"}</button>}
+            <button className="btn" onClick={() => setLook(null)}><X />Close</button>
+            {ready && turn && chosen.some((p) => turn.pack[p] === look.id) && <button className="btn-main" onClick={() => take(chosen)}><Check />{size === 1 ? "Take card" : "Confirm"}</button>}
           </div>
         </section>
       )}
@@ -173,24 +179,18 @@ function Seats({ view, act }: { view: DraftView; act: Act }) {
         </ol>
         {isHost && (
           <span className="ml-auto flex gap-2">
-            <button className="btn" onClick={() => act({ type: "pause", paused: !view.paused })}>{view.paused ? "Continue" : "Pause"}</button>
-            <button className="btn" onClick={() => window.confirm("End this draft for everyone? All picks are lost.") && act({ type: "close" })}>End draft</button>
+            <button className="btn" onClick={() => act({ type: "pause", paused: !view.paused })}>{view.paused ? <Play /> : <Pause />}{view.paused ? "Continue" : "Pause"}</button>
+            <button className="btn" onClick={() => window.confirm("End this draft for everyone? All picks are lost.") && act({ type: "close" })}><X />End draft</button>
           </span>
         )}
       </div>
-      {mine.auto && <p className="panel flex flex-wrap items-center gap-3 border-accent p-3">Cards are being picked for you. <button className="btn-main" onClick={() => act({ type: "auto", player: mine.id, auto: false })}>Pick myself</button></p>}
+      {mine.auto && <p className="panel flex flex-wrap items-center gap-3 border-accent p-3">Cards are being picked for you. <button className="btn-main" onClick={() => act({ type: "auto", player: mine.id, auto: false })}><MousePointerClick />Pick myself</button></p>}
     </div>
   );
 }
 
 function Countdown({ deadline, of }: { deadline: number; of: number }) {
-  const [left, setLeft] = useState(of);
-  useEffect(() => {
-    const update = () => setLeft(Math.max(0, Math.ceil((deadline - performance.now()) / 1000)));
-    update();
-    const timer = setInterval(update, 250);
-    return () => clearInterval(timer);
-  }, [deadline]);
+  const left = useSecondsLeft(deadline, of);
   return <p role="timer" aria-label="Seconds left" className={`text-2xl font-bold tabular-nums ${left <= 10 ? "text-danger" : ""}`}>{left}</p>;
 }
 
@@ -210,9 +210,9 @@ function Finished({ token, lists, signedIn, mainMin }: { token: string; lists: L
       <p className="mt-1 text-sm text-muted">Now build a deck of at least {mainMin} main cards. Only you can see your cards.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {signedIn
-          ? <button className="btn-main" disabled={pending} onClick={() => run(() => saveDraftedDeck(token), (id) => router.push(`/decks/${id}`))}>Open in the deckbuilder</button>
-          : <Link className="btn-main" href={`/login?next=/draft/${token}`}>Sign in to open it in the deckbuilder</Link>}
-        {lists.map((l) => <button key={l.id} className="btn" onClick={() => exportList(l)}>{l.extension ? "Download" : "Copy"} {l.name}</button>)}
+          ? <button className="btn-main" disabled={pending} onClick={() => run(() => saveDraftedDeck(token), (id) => router.push(`/decks/${id}`))}><SquarePen />Open in the deckbuilder</button>
+          : <Link className="btn-main" href={`/login?next=/draft/${token}`}><LogIn />Sign in to open it in the deckbuilder</Link>}
+        {lists.map((l) => <button key={l.id} className="btn" onClick={() => exportList(l)}>{l.extension ? <Download /> : <Copy />}{l.extension ? "Download" : "Copy"} {l.name}</button>)}
       </div>
       <p role="status" className="mt-2 text-sm">{error ?? message}</p>
     </section>

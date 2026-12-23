@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Link as LinkIcon, LogIn, LogOut, Play, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { saveListText } from "@/components/list-text";
@@ -21,11 +22,11 @@ export function WaitingRoom({ token, view, game, friends, signedIn, act }: {
         {view.me === null && (
           <section className="panel grid gap-3 p-4">
             <h2 className="font-semibold">Join this draft</h2>
-            {signedIn ? <button className="btn-main justify-self-start" onClick={() => act({ type: "join" })}>Join</button> : (
+            {signedIn ? <button className="btn-main justify-self-start" onClick={() => act({ type: "join" })}><LogIn />Join</button> : (
               <>
                 <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void act({ type: "join", name: String(new FormData(e.currentTarget).get("name")) }); }}>
                   <label className="label flex-1">Your name<input name="name" className="field w-full" required maxLength={30} autoComplete="nickname" /></label>
-                  <button className="btn-main">Join as a guest</button>
+                  <button className="btn-main"><LogIn />Join as a guest</button>
                 </form>
                 <p className="text-sm text-muted">Have an account? <Link className="link" href={`/login?next=/draft/${token}`}>Sign in</Link> to keep your deck in the app. Guests can still download theirs.</p>
               </>
@@ -40,7 +41,7 @@ export function WaitingRoom({ token, view, game, friends, signedIn, act }: {
                 <span className={p.online ? "" : "text-muted"}>
                   {p.name}<span className="text-sm text-muted">{p.host && " · Host"}{p.guest && " · Guest"}{p.id === view.me && " · You"}{!p.online && " · Away"}</span>
                 </span>
-                {view.isHost && !p.host && !p.bot && <button className="btn" onClick={() => act({ type: "remove", player: p.id })}>Remove</button>}
+                {view.isHost && !p.host && !p.bot && <button className="btn" onClick={() => act({ type: "remove", player: p.id })}><X />Remove</button>}
               </li>
             ))}
             {view.invited.map((i) => <li key={i.id} className="flex min-h-12 items-center text-muted">{i.name} · Invited</li>)}
@@ -48,27 +49,27 @@ export function WaitingRoom({ token, view, game, friends, signedIn, act }: {
         </section>
         <section className="panel grid gap-3 p-4">
           <h2 className="font-semibold">Invite people</h2>
-          <button className="btn justify-self-start" onClick={async () => { await saveListText(window.location.href, "", null); setCopied(true); }}>{copied ? "Link copied" : "Copy link"}</button>
+          <button className="btn justify-self-start" onClick={async () => { await saveListText(window.location.href, "", null); setCopied(true); }}>{copied ? <Check /> : <LinkIcon />}{copied ? "Link copied" : "Copy link"}</button>
           <p className="text-sm text-muted">Anyone with the link can join. They don&apos;t need an account.</p>
-          {free.length > 0 && <div className="flex flex-wrap gap-2">{free.map((f) => <button key={f.id} className="btn" onClick={() => act({ type: "invite", userId: f.id })}>Invite {f.name}</button>)}</div>}
+          {free.length > 0 && <div className="flex flex-wrap gap-2">{free.map((f) => <button key={f.id} className="btn" onClick={() => act({ type: "invite", userId: f.id })}><UserPlus />Invite {f.name}</button>)}</div>}
         </section>
         {view.rules && <section className="panel p-4"><h2 className="font-semibold">House rules</h2><p className="mt-2 text-sm whitespace-pre-line">{view.rules}</p></section>}
       </div>
 
       <section className="panel p-4" aria-label="Settings">
         <h2 className="font-semibold">Settings {!view.isHost && <span className="font-normal text-muted">chosen by the host</span>}</h2>
-        <Settings settings={settings} cube={view.cube} game={game} disabled={!view.isHost} onChange={(change) => act({ type: "settings", settings: change })} />
+        <Settings settings={settings} announcer={view.announcer} cube={view.cube} game={game} disabled={!view.isHost} onChange={(change) => act({ type: "settings", settings: change })} />
         <div className="mt-4 border-t border-line pt-4">
           {view.isHost ? (
             <>
               <div className="flex flex-wrap gap-2">
-                <button className="btn-main min-h-12! px-8!" disabled={problem !== null} onClick={() => act({ type: "start" })}>Start draft</button>
-                <button className="btn min-h-12!" onClick={() => window.confirm("Close this draft for everyone?") && act({ type: "close" })}>Close draft</button>
+                <button className="btn-main min-h-12! px-8!" disabled={problem !== null} onClick={() => act({ type: "start" })}><Play />Start draft</button>
+                <button className="btn min-h-12!" onClick={() => window.confirm("Close this draft for everyone?") && act({ type: "close" })}><X />Close draft</button>
               </div>
               {problem && <p className="mt-2 text-sm text-danger">{problem}{view.cubeId !== null && <> <Link className="link" href={`/cubes/${view.cubeId}`}>Open the cube</Link></>}</p>}
             </>
           ) : view.me !== null && (
-            <div className="flex flex-wrap items-center gap-3"><p>Waiting for the host to start.</p><button className="btn" onClick={() => act({ type: "leave" })}>Leave</button></div>
+            <div className="flex flex-wrap items-center gap-3"><p>Waiting for the host to start.</p><button className="btn" onClick={() => act({ type: "leave" })}><LogOut />Leave</button></div>
           )}
         </div>
       </section>
@@ -76,8 +77,8 @@ export function WaitingRoom({ token, view, game, friends, signedIn, act }: {
   );
 }
 
-function Settings({ settings: s, cube, game, disabled, onChange }: {
-  settings: DraftSettings; cube: DraftView["cube"]; game: DeckSettings; disabled: boolean; onChange: (change: Partial<DraftSettings>) => void;
+function Settings({ settings: s, announcer, cube, game, disabled, onChange }: {
+  settings: DraftSettings; announcer: string | null; cube: DraftView["cube"]; game: DeckSettings; disabled: boolean; onChange: (change: Partial<DraftSettings>) => void;
 }) {
   const extra = game.zones.filter((z) => !z.any)[1]?.name.toLowerCase();
   const number = (key: { [K in keyof DraftSettings]: DraftSettings[K] extends number ? K : never }[keyof DraftSettings], label: string) => (
@@ -105,6 +106,12 @@ function Settings({ settings: s, cube, game, disabled, onChange }: {
       {number("maxPlayers", "Most players")}
       {number("bots", "Bots, for testing")}
       <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-accent" disabled={disabled} checked={s.randomSeats} onChange={(e) => onChange({ randomSeats: e.target.checked })} />Random seats</label>
+      {announcer && (
+        <div className="grid gap-2 sm:col-span-2">
+          <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-accent" disabled={disabled} checked={s.announcer} onChange={(e) => onChange({ announcer: e.target.checked })} />{announcer} mode: sudden rules during the duels after the draft</label>
+          {s.announcer && number("announceEvery", "Minutes between rules (0 for only when the host says so)")}
+        </div>
+      )}
       <p className="text-sm text-muted sm:col-span-2">The cube has {cube.main} main and {cube.extra} extra cards.{cube.free > 0 && ` Every player also gets ${cube.free} for free.`}</p>
     </fieldset>
   );

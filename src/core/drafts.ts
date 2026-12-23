@@ -7,7 +7,7 @@ import { getGame } from "@/games";
 import { type Cards, settingsFor } from "./deck-rules";
 import { createDeck, getDeck, loadDeckCards, writeDeckList } from "./decks";
 import {
-  cubeParts, DEFAULTS, DraftSettings, expire, isDone, pick, type Player, resettle, select, setPaused, shuffle, startDraft, turnSize, whyNotStart,
+  announceRule, cubeParts, DEFAULTS, DraftSettings, expire, isDone, nextDue, pick, type DraftState, type Player, resettle, select, setClock, setPaused, shuffle, startDraft, turnSize, whyNotStart,
 } from "./draft-rules";
 import { UserError } from "./errors";
 import { friendIds } from "./friends";
@@ -28,6 +28,8 @@ export const DraftAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("select"), ...Turn }),
   z.object({ type: z.literal("pause"), paused: z.boolean() }),
   z.object({ type: z.literal("auto"), player: z.string(), auto: z.boolean() }),
+  z.object({ type: z.literal("clock"), on: z.boolean() }),
+  z.object({ type: z.literal("announce") }),
   z.object({ type: z.literal("close") }),
 ]);
 export type DraftAction = z.infer<typeof DraftAction>;
@@ -53,7 +55,8 @@ export async function createDraft(db: Db, userId: string, cubeId: number) {
 }
 
 /** Until it starts, a draft follows its cube, so the host can still fix it. */
-async function withCube(db: Db, row: Row): Promise<Row> {
+async function withCube(db: Db, old: Row): Promise<Row> {
+  const row = { ...old, settings: { ...DEFAULTS, ...old.settings } }; // older drafts lack newer settings
   const cube = row.status === "waiting" && row.cubeId ? await getDeck(db, row.hostId, row.cubeId) : null;
   return cube ? { ...row, cube: cube.doc, name: cube.name, rules: cube.notes } : row;
 }
@@ -70,7 +73,13 @@ const change = <T>(db: Db, token: string, work: (tx: Db, row: Row) => Promise<T>
   return work(tx, await withCube(tx, row));
 });
 const save = (db: Db, row: Row, values: Partial<Row>) =>
-  db.update(draft).set({ ...values, ...(values.state && { status: isDone(values.state) ? "done" : "drafting" }), updatedAt: new Date() }).where(eq(draft.token, row.token));
+  db.update(draft).set({
+    ...values, ...(values.state && { status: isDone(values.state) ? "done" : "drafting", due: dueDate(values.state) }),
+    version: sql`${draft.version} + 1`, updatedAt: new Date(),
+  }).where(eq(draft.token, row.token));
+const dueDate = (state: DraftState) => { const due = nextDue(state); return due === null ? null : new Date(due); };
+
+const announcerOf = (row: Row) => (row.settings.announcer ? getGame(row.game).announcer : undefined);
 
 export const act = (db: Db, viewer: Viewer, token: string, action: DraftAction, now = Date.now()) => change(db, token, async (tx, row) => {
   const seat = seatOf(row, viewer);
@@ -145,6 +154,14 @@ export const act = (db: Db, viewer: Viewer, token: string, action: DraftAction, 
       await save(tx, row, { players, state: resettle(state, row.settings, players, now) });
       return;
     }
+    case "clock":
+    case "announce": {
+      hostOnly();
+      const rules = announcerOf(row)?.rules.length;
+      if (!rules || row.status !== "done" || !row.state) throw new UserError("Rules are only announced after a draft that has them switched on.");
+      await save(tx, row, { state: action.type === "clock" ? setClock(row.state, row.settings, action.on, now) : announceRule(row.state, row.settings, rules, now) });
+      return;
+    }
     case "close":
       hostOnly();
       if (row.status === "done") throw new UserError("This draft is finished. The others may still need their cards.");
@@ -152,15 +169,45 @@ export const act = (db: Db, viewer: Viewer, token: string, action: DraftAction, 
   }
 });
 
-/** Picks for everyone whose time is up. Returns when to look again. */
+/** Does what is due: picks for everyone whose time is up, or announces the next rule. */
 export const tick = (db: Db, token: string, now = Date.now()) => change(db, token, async (tx, row) => {
-  if (row.status !== "drafting" || !row.state) return { changed: false, next: null };
-  const state = expire(row.state, row.settings, row.players, now);
-  const changed = state !== row.state;
-  if (changed) await save(tx, row, { state });
-  const deadlines = state.pausedAt === null ? state.seats.flatMap((s) => (s.packs.length && s.deadline !== null ? [s.deadline] : [])) : [];
-  return { changed, next: deadlines.length ? Math.min(...deadlines) : null };
-}).catch((error) => { if (error instanceof UserError) return { changed: false, next: null }; throw error; }); // closed meanwhile
+  if (!row.state) return;
+  const rules = announcerOf(row)?.rules.length;
+  const { next } = row.state.announced ?? { next: null };
+  const state = row.status === "drafting" ? expire(row.state, row.settings, row.players, now)
+    : rules && next !== null && next <= now ? announceRule(row.state, row.settings, rules, now) : row.state;
+  if (state !== row.state) await save(tx, row, { state });
+  else await tx.update(draft).set({ due: dueDate(state) }).where(eq(draft.token, token)); // or every request would look again
+}).catch((error) => { if (!(error instanceof UserError)) throw error; }); // closed meanwhile
+
+/** Time for a pick sent in the last moment to arrive. */
+const GRACE_MS = 500;
+const SEEN_EVERY_MS = 5000;
+const AWAY_MS = 15_000;
+
+/**
+ * What someone's browser asks every second: anything new? This also notes that they are there, and does what is
+ * due. All of it lives in the database, so it works the same for one server and for many short-lived ones.
+ */
+export async function pollDraft(db: Db, viewer: Viewer, token: string, known: string | null, now = Date.now()) {
+  const look = () => db.select({ version: draft.version, due: draft.due, seen: draft.seen, players: draft.players }).from(draft).where(eq(draft.token, token));
+  let [head] = await look();
+  if (head?.due && head.due.getTime() + GRACE_MS <= now) {
+    await tick(db, token, now);
+    [head] = await look();
+  }
+  if (!head) return "gone";
+  const me = head.players.find((p) => viewerIds(viewer).includes(p.id))?.id;
+  if (me && now - (head.seen[me] ?? 0) >= SEEN_EVERY_MS) {
+    head.seen[me] = now;
+    await db.update(draft).set({ seen: sql`${draft.seen} || ${JSON.stringify({ [me]: now })}::jsonb` }).where(eq(draft.token, token));
+  }
+  const online = new Set(head.players.filter((p) => now - (head.seen[p.id] ?? 0) < AWAY_MS).map((p) => p.id));
+  const key = `${head.version}.${head.players.map((p) => Number(online.has(p.id))).join("")}`;
+  if (key === known) return "same";
+  const row = await getDraft(db, token);
+  return row ? { key, view: await draftView(db, row, viewer, online, now) } : "gone";
+}
 
 /** What one person may know about a draft. Other people's picks never leave the server, not even afterwards. */
 export async function draftView(db: Db, row: Row, viewer: Viewer, online: Set<string>, now = Date.now()) {
@@ -169,6 +216,8 @@ export async function draftView(db: Db, row: Row, viewer: Viewer, online: Set<st
   const { state, settings } = row;
   const mine = state && seat >= 0 ? state.seats[seat] : null;
   const pack = mine?.packs[0];
+  const announcer = announcerOf(row);
+  const announced = state?.announced ?? { past: [], next: null };
   const cube = cubeParts(row.cube, getGame(row.game).deck);
   const invited = isHost && row.invited.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, row.invited)) : [];
   return {
@@ -186,11 +235,18 @@ export async function draftView(db: Db, row: Row, viewer: Viewer, online: Set<st
       msLeft: mine.deadline === null ? null : Math.max(0, mine.deadline - (state!.pausedAt ?? now)),
     } : null,
     picked: mine?.picked ?? [],
+    /** Who announces rules in this game, if anyone, for the settings. */
+    announcer: getGame(row.game).announcer?.name ?? null,
+    announcements: announcer && row.status === "done" ? {
+      name: announcer.name, minutes: settings.announceEvery, count: announced.past.length,
+      msLeft: announced.next === null ? null : Math.max(0, announced.next - now),
+      rules: announced.past.slice(-20).reverse().map((i) => announcer.rules[i]),
+    } : null,
   };
 }
 export type DraftView = Awaited<ReturnType<typeof draftView>>;
-/** One live update. `cards` holds only cards this connection hasn't been sent yet. */
-export type DraftUpdate = { view: DraftView; cards: Cards } | { gone: true };
+/** `cards` holds only cards the browser doesn't have yet. */
+export interface DraftUpdate { key: string; view: DraftView; cards: Cards }
 
 /** Your drafts and invitations, newest first. */
 export const listDrafts = async (db: Db, userId: string) =>

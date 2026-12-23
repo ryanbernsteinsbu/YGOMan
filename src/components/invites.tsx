@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight, Clock, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -14,6 +15,7 @@ export function Invites({ invites }: { invites: { token: string; name: string; h
   const known = invites.map((i) => i.token).join();
   useEffect(() => {
     const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible") return; // forgotten tabs would keep a hosted database awake
       const res = await fetch("/api/invites").catch(() => null);
       if (res?.ok && ((await res.json()) as string[]).join() !== known) router.refresh(); // also updates the number in the menu
     }, CHECK_MS);
@@ -25,9 +27,9 @@ export function Invites({ invites }: { invites: { token: string; name: string; h
         <div key={i.token} className="rounded-xl border border-accent bg-panel p-4 text-sm shadow-xl">
           <p><b>{i.hostName}</b> invited you to draft <b>{i.name}</b>.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Link className="btn-main" href={`/draft/${i.token}`}>Open</Link>
-            <button className="btn" onClick={() => setHidden([...hidden, i.token])}>Later</button>
-            <button className="btn" onClick={async () => { setHidden([...hidden, i.token]); await sendDraftAction(i.token, { type: "leave" }); router.refresh(); }}>Decline</button>
+            <Link className="btn-main" href={`/draft/${i.token}`}><ArrowRight />Open</Link>
+            <button className="btn" onClick={() => setHidden([...hidden, i.token])}><Clock />Later</button>
+            <button className="btn" onClick={async () => { setHidden([...hidden, i.token]); await sendDraftAction(i.token, { type: "leave" }); router.refresh(); }}><X />Decline</button>
           </div>
         </div>
       ))}

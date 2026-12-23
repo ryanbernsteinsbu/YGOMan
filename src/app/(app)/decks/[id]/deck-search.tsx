@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown, Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { CardImage } from "@/components/card-image";
 import { type DeckCard, toggleTag } from "@/core/deck-rules";
@@ -137,10 +138,10 @@ export function DeckSearch({ gameId, game, format, sets, combos, inDeck, onPick,
         {result?.cards.map((card) => (
           <li key={card.id} className="flex items-center">
             <ResultButton card={card} format={game.kind ? null : format.id} count={inDeck(card)} place={game.kind === "cube" ? "cube" : "deck"} onPick={onPick} hover={hover} onDrag={onDrag} />
-            <button className="btn mr-1 hidden min-w-10 pointer-coarse:inline-flex" aria-label={`Add ${card.name}`} onClick={() => onPick(card, "add")}>+</button>
+            <button className="btn mr-1 hidden min-w-10 pointer-coarse:inline-flex" aria-label={`Add ${card.name}`} onClick={() => onPick(card, "add")}><Plus /></button>
           </li>
         ))}
-        {result?.key === key && result.hasMore && <li className="p-2 text-center"><button className="btn" onClick={() => setPage({ key, n: result.page + 1 })}>Show more</button></li>}
+        {result?.key === key && result.hasMore && <li className="p-2 text-center"><button className="btn" onClick={() => setPage({ key, n: result.page + 1 })}><ChevronDown />Show more</button></li>}
       </ul>
     </section>
   );

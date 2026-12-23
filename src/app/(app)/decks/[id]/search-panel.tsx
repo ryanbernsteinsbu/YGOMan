@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 const CLOSE_PX = 90; // dragging the top edge down this far closes the sheet
@@ -29,7 +30,7 @@ export function SearchPanel({ open, setOpen, total, message, children }: {
         className={`btn-main fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 min-h-12! rounded-full! px-6! shadow-lg lg:hidden ${open ? "invisible" : ""}`}
         onClick={() => setOpen(true)}
       >
-        Add cards
+        <Plus />Add cards
       </button>
       <div
         ref={sheet} tabIndex={-1}
@@ -50,7 +51,7 @@ export function SearchPanel({ open, setOpen, total, message, children }: {
         >
           <span aria-hidden className="absolute top-1.5 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-muted/50" />
           <p><b>Add cards</b> <span className="text-muted">{total} so far</span></p>
-          <button className="btn" onClick={close}>Close</button>
+          <button className="btn" onClick={close}><X />Close</button>
         </div>
         {message && <p className="px-3 pt-2 text-sm text-danger lg:hidden">{message}</p>}
         {children}
