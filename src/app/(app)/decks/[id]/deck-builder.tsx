@@ -2,9 +2,10 @@
 
 import { ChartPie, Copy, Download, FlagOff, FlaskConical, Import, Layers, Redo2, RefreshCw, Shapes, Share2, Trash2, Undo2, WandSparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { cardsForFormat, createDuel, readDeckList, shareDeck, writeDeckList } from "@/app/actions";
 import { CardImage } from "@/components/card-image";
+import { carryCard, prepareDrag } from "@/components/drag-card";
 import { ListInput, type ListFormatInfo, saveListText } from "@/components/list-text";
 import { useAction } from "@/components/use-action";
 import { useStoredFlag } from "@/components/use-stored-flag";
@@ -24,6 +25,9 @@ import { TraitChart } from "./trait-chart";
 import { useAutosave } from "./use-autosave";
 import { hoverProps, useHover } from "./use-hover";
 import { useLeaveWarning } from "./use-leave-warning";
+
+/** Which half of a card the mouse is on. */
+const sideOf = (e: DragEvent<HTMLElement>) => { const box = e.currentTarget.getBoundingClientRect(); return e.clientX > box.left + box.width / 2 ? "right" : "left"; };
 
 type Step = { do: (doc: DeckDoc) => DeckDoc } | "undo" | "redo";
 const reducer = (h: History<DeckDoc>, step: Step) => (step === "undo" ? undo(h) : step === "redo" ? redo(h) : change(h, step.do(h.now)));
@@ -60,6 +64,8 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
   const [breakdown, setBreakdown] = useState(false);
   const [listText, setListText] = useState("");
   const dragged = useRef<{ card: DeckCard; from: Place | null } | null>(null);
+  /** Where the dragged card would go, as "zone:index:side" of the card next to it. */
+  const [gap, setGap] = useState<string | null>(null);
   const touch = useRef(false);
   const server = useAction();
   const router = useRouter();
@@ -95,9 +101,17 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
     edit((d) => move(d, from, to));
     return null;
   }
+  /** Draws a line where the card would go, unless it can't go there. */
+  function aim(zone: string, index: number, side: "left" | "right") {
+    const item = dragged.current;
+    if (!item || readOnly) return;
+    const no = !item.from ? whyNotAdd(doc, { ...cards, [item.card.id]: item.card }, game, item.card, zone) : item.from.zone === zone ? null : whyNotMove(doc, game, item.card, zone);
+    setGap(no ? null : `${zone}:${index}:${side}`);
+  }
   function drop(to: Place) {
     const item = dragged.current;
     dragged.current = null;
+    setGap(null);
     if (!item || readOnly) return;
     if (item.from) moveCard(item.from, to); else add(item.card, to.zone, to.index);
   }
@@ -148,6 +162,12 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
   }
 
   useEffect(() => {
+    prepareDrag();
+    const clear = () => setGap(null);
+    window.addEventListener("dragend", clear);
+    return () => window.removeEventListener("dragend", clear);
+  }, []);
+  useEffect(() => {
     if (readOnly) return;
     function onKey(e: KeyboardEvent) {
       if (!(e.ctrlKey || e.metaKey) || (e.target as Element).closest?.("input, textarea, select")) return; // text boxes undo their own typing
@@ -182,15 +202,10 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
           // Holding a finger down also sends this event, and must not delete the card.
           onContextMenu={(e) => { if (readOnly) return; e.preventDefault(); if (!touch.current) remove(place); }}
           onKeyDown={(e) => { if (!readOnly && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); remove(place); } }}
-          onDragStart={(e) => { e.dataTransfer.setData("text/plain", card.name); hovering.close(); dragged.current = { card, from: place }; }}
+          onDragStart={(e) => { e.dataTransfer.setData("text/plain", card.name); carryCard(e); hovering.close(); dragged.current = { card, from: place }; }}
           onDragEnd={() => { dragged.current = null; }}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const box = e.currentTarget.getBoundingClientRect();
-            drop({ zone: place.zone, index: place.index + (e.clientX > box.left + box.width / 2 ? 1 : 0) });
-          }}
+          onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); aim(place.zone, place.index, sideOf(e)); }}
+          onDrop={(e) => { e.preventDefault(); e.stopPropagation(); drop({ zone: place.zone, index: place.index + Number(sideOf(e) === "right") }); }}
         >
           <TileFace card={card} format={rules} flags={flags} showIcons={showIcons} />
         </button>
@@ -199,6 +214,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
           aria-label={`Details and flags for ${card.name}`}
           onClick={() => { hovering.close(); setOpen({ card, place }); }}
         >⚑</button>
+        {(["left", "right"] as const).map((side) => gap === `${place.zone}:${place.index}:${side}` && <span key={side} data-gap aria-hidden className={`pointer-events-none absolute -inset-y-1 z-101 w-1.5 rounded-full bg-accent ring-2 ring-panel ${side === "left" ? "-left-1.5" : "-right-1.5"}`} />)}
       </li>
     );
   };
@@ -283,7 +299,8 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
               <section
                 key={zone.id} aria-label={zone.name}
                 className={`panel mt-2 p-3 ${total && problems.badZones.has(zone.id) ? "border-danger" : ""}`}
-                onDragOver={(e) => e.preventDefault()}
+                onDragOver={(e) => { e.preventDefault(); aim(zone.id, ids.length - 1, "right"); }}
+                onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setGap(null); }}
                 onDrop={(e) => { e.preventDefault(); drop({ zone: zone.id, index: ids.length }); }}
               >
                 <h2 className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
@@ -355,7 +372,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
         )}
       </div>
 
-      {hover && !open && <HoverWindow key={hover.card.id} hover={hover} control={hovering} format={rules} flags={doc.flags[hover.card.id] ?? []} />}
+      {hover && !open && <HoverWindow key={hover.card.id} hover={hover} control={hovering} format={rules} era={doc.format} flags={doc.flags[hover.card.id] ?? []} />}
       {open && (
         <CardDetails
           card={open.card} place={open.place} doc={doc} game={game} readOnly={readOnly} onClose={() => setOpen(null)}

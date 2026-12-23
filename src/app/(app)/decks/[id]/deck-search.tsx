@@ -3,6 +3,7 @@
 import { ChevronDown, Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { CardImage } from "@/components/card-image";
+import { carryCard } from "@/components/drag-card";
 import { type DeckCard, toggleTag } from "@/core/deck-rules";
 import type { DeckQuery } from "@/core/deck-search";
 import type { DeckFilter, DeckSettings } from "@/games/types";
@@ -158,7 +159,7 @@ function ResultButton({ card, format, count, place, onPick, hover, onDrag }: {
       {...hoverProps(card, hover, true)}
       onPointerDown={(e) => setTouch(e.pointerType !== "mouse")}
       onClick={(e) => onPick(card, touch && e.detail ? "details" : e.shiftKey ? "side" : "add")}
-      onDragStart={(e) => { e.dataTransfer.setData("text/plain", card.name); hover.close(); onDrag(card); }}
+      onDragStart={(e) => { e.dataTransfer.setData("text/plain", card.name); carryCard(e); hover.close(); onDrag(card); }}
       onDragEnd={() => onDrag(null)}
     >
       <CardImage cardId={card.id} className="w-9" />
