@@ -4,6 +4,7 @@ import { cachedFile } from "../download";
 import type { CatalogCard, FormatRule } from "../types";
 import type { YgoproCard } from "./catalog";
 import { EDISON_LIMITS, EDISON_NOTED, EDISON_OLD_VERSIONS } from "./edison";
+import { type Errata, textOn } from "./errata";
 import type { YgoAttributes } from "./index";
 
 /** Passcode to copies allowed. GOAT's names the exact version of each card, old or current. */
@@ -86,4 +87,19 @@ export function withVersions(
     }
   }
   return versions;
+}
+
+/** The last day a card could be printed and still count for these formats. */
+const LAST_DAY = { goat: "2005-09-30", edison: "2010-05-10" };
+
+/** Gives the cards of old formats the text they had then. `names` are today's, by passcode. */
+export function addPrintedTexts(cards: CatalogCard<YgoAttributes>[], names: Map<string, string>, errata: Errata, released: Map<string, string>) {
+  for (const card of cards) {
+    for (const [format, day] of Object.entries(LAST_DAY)) {
+      const rule = card.formats[format];
+      const text = rule && textOn(errata.get(names.get(card.family) ?? "") ?? [], day, released);
+      if (!text || text === card.attributes.text) continue;
+      card.formats[format] = { ...rule, text, ...(rule.note && { note: "This card worked differently in Edison. See edisonformat.com for the old rulings." }) };
+    }
+  }
 }

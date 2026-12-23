@@ -20,7 +20,7 @@ export function RuleLabel({ card, format, className = "" }: { card: DeckCard; fo
  * The small window by the card the mouse is on. The mouse can move into it to scroll. Beside a list it opens to
  * the left, and in the deck it opens above or below, so moving along either never runs into it.
  */
-export function HoverWindow({ hover, control, format, flags }: { hover: Hover; control: HoverControl; format: string | null; flags: string[] }) {
+export function HoverWindow({ hover, control, format, era, flags }: { hover: Hover; control: HoverControl; format: string | null; era?: string; flags: string[] }) {
   const { card, at } = hover;
   const [width, gap, edge] = [340, 4, 8];
   const { innerWidth, innerHeight } = window;
@@ -39,14 +39,15 @@ export function HoverWindow({ hover, control, format, flags }: { hover: Hover; c
       onPointerLeave={control.leave}
       onPointerDown={(e) => e.stopPropagation()} // pressing elsewhere closes the window
     >
-      <CardFacts card={card} format={format} />
+      <CardFacts card={card} format={format} era={era} />
       {flags.length > 0 && <p className="mt-2 border-t border-line pt-2 text-muted">{flags.join(" · ")}</p>}
     </div>
   );
 }
 
-export function CardFacts({ card, format }: { card: DeckCard; format: string | null }) {
-  const note = format !== null && card.formats[format]?.note;
+/** `era` is the format whose text to show, if the card said something else then. It can be known where no banlist applies. */
+export function CardFacts({ card, format, era = format }: { card: DeckCard; format: string | null; era?: string | null }) {
+  const { note, text = card.text } = (era !== null && card.formats[era]) || {};
   return (
     <>
       <p className="flex items-start justify-between gap-2 font-semibold"><span>{card.name}</span><RuleLabel card={card} format={format} /></p>
@@ -60,7 +61,7 @@ export function CardFacts({ card, format }: { card: DeckCard; format: string | n
         {card.stats.filter((s) => !card.icons.some((i) => i.name === s.label)).map((s) => <div key={s.label} className="flex gap-1"><dt className="text-muted">{s.label}</dt><dd className="font-medium">{s.value}</dd></div>)}
         <div className="flex gap-1"><dt className="text-muted">Price</dt><dd className="font-medium">{card.price === null ? "unknown" : `from $${card.price.toFixed(2)}`}</dd></div>
       </dl>
-      <p className="whitespace-pre-line leading-snug">{card.text}</p>
+      <p className="whitespace-pre-line leading-snug">{text}</p>
       {note && <p className="mt-2 text-accent">{note}</p>}
     </>
   );

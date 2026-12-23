@@ -21,6 +21,8 @@ export interface FormatRule {
   limit: number;
   /** What each copy costs, in formats with points. */
   points?: number;
+  /** What the card said then, if that isn't what it says today. */
+  text?: string;
   note?: string;
 }
 
@@ -123,6 +125,8 @@ export interface DuelPlay {
   slots: string[];
   /** Goes on top of a card in play, which becomes its material. */
   onto?: boolean;
+  /** Playing it this way activates it, which has a sound. */
+  activates?: boolean;
   up: boolean;
   turned: boolean;
 }

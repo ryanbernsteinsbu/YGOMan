@@ -50,7 +50,7 @@ export function CardDetails({ card, place, doc, game, readOnly, onClose, onAdd, 
       <div className="grid gap-4 sm:grid-cols-[12rem_1fr]">
         <CardImage cardId={card.id} size="full" className="mx-auto w-32 self-start sm:w-full" />
         <div>
-          <CardFacts card={card} format={game.kind ? null : doc.format} />
+          <CardFacts card={card} format={game.kind ? null : doc.format} era={doc.format} />
           {!readOnly && (
             <div className="mt-4 grid gap-2 border-t border-line pt-3">
               {zones.map((z) => (

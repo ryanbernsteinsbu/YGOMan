@@ -27,7 +27,7 @@ export default async function ReplayPage({ params }: PageProps<"/replay/[token]"
   const seat = players.findIndex((p) => p.id === me?.id);
   return (
     <Replay
-      path={`/replay/${token}`} first={first} steps={steps} cards={cards} board={boardFor(board, formats)} names={players.map((p) => p.name)} seat={seat === 1 ? 1 : 0} guest={!me}
+      path={`/replay/${token}`} first={first} steps={steps} cards={cards} board={boardFor(board, formats)} formats={formats} names={players.map((p) => p.name)} seat={seat === 1 ? 1 : 0} guest={!me}
       save={me && seat >= 0 && <SaveReplay token={token} saved={savedBy.includes(me.id)} expired={isExpired(endedAt!) && savedBy.every((id) => id === me.id)} />}
     />
   );

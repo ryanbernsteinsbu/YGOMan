@@ -1,10 +1,11 @@
 import path from "node:path";
 import { z } from "zod";
 import { cachedJson } from "../download";
-import { loadTcgplayer, type TcgProduct } from "../tcgplayer";
+import { loadSetDays, loadTcgplayer, type TcgProduct } from "../tcgplayer";
 import type { Catalog, CatalogCard } from "../types";
 import { archetypeFinder } from "./archetypes";
-import { type Backup, type CardLimits, loadLimits, loadOldTexts, type OldText, withVersions } from "./formats";
+import { type Errata, loadErrata } from "./errata";
+import { addPrintedTexts, type Backup, type CardLimits, loadLimits, loadOldTexts, type OldText, withVersions } from "./formats";
 import type { YgoAttributes } from "./index";
 
 const Cards = z.object({
@@ -37,7 +38,13 @@ export async function loadCatalog(cacheDir: string): Promise<Catalog<YgoAttribut
     await cachedJson("https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes&format=genesys", path.join(cacheDir, "genesys-cards.json")),
   ).data;
   const [goat, tcg, ocg, oldTexts] = await Promise.all([loadLimits("GOAT", cacheDir), loadLimits("0TCG", cacheDir), loadLimits("OCG", cacheDir), loadOldTexts(cacheDir)]);
-  return buildCatalog(cards, await loadTcgplayer(2, path.join(cacheDir, "tcgplayer")), goat, oldTexts, { tcg, ocg });
+  const shops = path.join(cacheDir, "tcgplayer");
+  const catalog = buildCatalog(cards, await loadTcgplayer(2, shops), goat, oldTexts, { tcg, ocg });
+  const names = new Map(cards.map((c) => [String(c.id), c.name]));
+  const played = catalog.cards.filter((c) => c.formats.edison || c.formats.goat).map((c) => names.get(c.family)!);
+  const errata: Errata = await loadErrata(played, cacheDir);
+  addPrintedTexts(catalog.cards, names, errata, await loadSetDays(2, shops));
+  return catalog;
 }
 
 const normalise = (s: string) =>

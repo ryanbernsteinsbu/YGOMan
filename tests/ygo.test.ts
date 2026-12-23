@@ -3,7 +3,8 @@ import { expect, test } from "vitest";
 import { games } from "@/games";
 import { ygo } from "@/games/ygo";
 import { buildCatalog, type YgoproCard } from "@/games/ygo/catalog";
-import { parseLimits } from "@/games/ygo/formats";
+import { parseErrata, textOn } from "@/games/ygo/errata";
+import { addPrintedTexts, parseLimits } from "@/games/ygo/formats";
 import { PICTURES } from "@/games/ygo/icons";
 import { csv, ydk, ydke } from "@/games/ygo/lists";
 import type { TcgProduct } from "@/games/tcgplayer";
@@ -209,4 +210,22 @@ test("the deck list is read page by page, only as far as the first deck that is 
   expect((await newDecks(all.slice(2), page, 3)).map((d) => d.n)).toEqual([9, 8, 7]);
   expect(asked).toEqual([0, 20]);
   await expect(newDecks([], async () => ({ error: "changed" }))).rejects.toThrow();
+});
+
+test("old formats show the text a card had in their time", () => {
+  const wiki = `{{Navigation}}\n\n== English ==\n{{Errata table\n| lore0  = <del>move</del> 1 [[Fiend|monster]]<br />to '''your''' hand\n| cap0   = [[MRD-069]]<br />[[Metal Raiders]]\n
+| lore1  = add 1 monster to your hand\n| cap1   = [[RP01-EN036]]<br />[[Retro Pack]]\n\n| lore2  = select 1 monster\n| cap2   = [[MRD-069]]<br />''[[Legendary Collection]]''\n
+| lore3  = Add 1 monster: once per turn\n| cap3   = [[DPRP-EN038]]\n| lore4 = {{Broken}}\n}}\n\n== Japanese ==\n{{Errata table|lang=ja\n| lore0 = x\n}}`;
+  const prints = parseErrata(wiki);
+  expect(prints.map((p) => p.text)).toEqual(["move 1 monster\nto your hand", "add 1 monster to your hand", "select 1 monster", "Add 1 monster: once per turn"]);
+  const days = new Map([["MRD", "2002-06-26"], ["RP01", "2008-07-08"], ["DPRP", "2016-09-16"]]);
+  expect(textOn(prints, "2005-09-30", days)).toBe(prints[0].text); // the third is a later reprint with an old number
+  expect(textOn(prints, "2010-05-10", days)).toBe(prints[2].text);
+  expect(textOn([], "2010-05-10", days)).toBeNull();
+  expect(parseErrata("== Japanese ==\n| lore0 = x")).toEqual([]);
+
+  const { cards } = buildCatalog([card(29071332, "Armory Arm", [], { desc: "Today", misc_info: [{ formats: ["TCG", "Edison"] }] })], []);
+  addPrintedTexts(cards, new Map([["29071332", "Armory Arm"]]), new Map([["Armory Arm", prints]]), days);
+  expect(cards[0].formats.edison).toMatchObject({ limit: 3, text: prints[2].text, note: expect.not.stringContaining("today") });
+  expect(cards[0].formats.tcg.text).toBeUndefined();
 });
