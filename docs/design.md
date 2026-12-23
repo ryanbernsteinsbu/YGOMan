@@ -205,4 +205,4 @@ src/app/          pages and API
 6. Cubes and live drafts
 7. Deployment to the cloud server
 
-Later: deck availability, scanner, Magic, shopping lists, wishlists and trades, collection value.
+Later: scanner, Magic, shopping lists, wishlists and trades, collection value.
