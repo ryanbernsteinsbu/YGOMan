@@ -1,0 +1,175 @@
+import { randomInt } from "node:crypto";
+import { sql } from "drizzle-orm";
+import {
+  type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, pgView, serial, text, timestamp, unique, uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+const now = () => timestamp({ withTimezone: true }).notNull().defaultNow();
+
+// No 0/O, 1/I/L: codes are read aloud and typed by hand.
+const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+export const newFriendCode = () =>
+  Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
+
+// --- Accounts. Column names follow what Better Auth expects. ---
+
+export const user = pgTable("user", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  email: text().notNull().unique(),
+  emailVerified: boolean().notNull().default(false),
+  image: text(),
+  friendCode: text().notNull().unique().$defaultFn(newFriendCode),
+  createdAt: now(),
+  updatedAt: now(),
+});
+
+const userId = () => text().notNull().references(() => user.id, { onDelete: "cascade" });
+
+export const session = pgTable("session", {
+  id: text().primaryKey(),
+  userId: userId(),
+  token: text().notNull().unique(),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+  ipAddress: text(),
+  userAgent: text(),
+  createdAt: now(),
+  updatedAt: now(),
+});
+
+export const account = pgTable("account", {
+  id: text().primaryKey(),
+  userId: userId(),
+  accountId: text().notNull(),
+  providerId: text().notNull(),
+  accessToken: text(),
+  refreshToken: text(),
+  idToken: text(),
+  accessTokenExpiresAt: timestamp({ withTimezone: true }),
+  refreshTokenExpiresAt: timestamp({ withTimezone: true }),
+  scope: text(),
+  password: text(),
+  createdAt: now(),
+  updatedAt: now(),
+});
+
+export const verification = pgTable("verification", {
+  id: text().primaryKey(),
+  identifier: text().notNull(),
+  value: text().notNull(),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+  createdAt: now(),
+  updatedAt: now(),
+});
+
+export const friendship = pgTable("friendship", {
+  id: serial().primaryKey(),
+  requesterId: userId(),
+  addresseeId: userId(),
+  acceptedAt: timestamp({ withTimezone: true }),
+  createdAt: now(),
+}, (t) => [
+  // One row per pair, whoever asked first.
+  uniqueIndex("friendship_pair").on(
+    sql`least(${t.requesterId}, ${t.addresseeId})`,
+    sql`greatest(${t.requesterId}, ${t.addresseeId})`,
+  ),
+  check("friendship_not_self", sql`${t.requesterId} <> ${t.addresseeId}`),
+]);
+
+// --- Catalogue. Filled by game modules; nothing here is specific to one game. ---
+
+export const card = pgTable("card", {
+  id: serial().primaryKey(),
+  game: text().notNull(),
+  externalId: text().notNull(),
+  name: text().notNull(),
+  searchName: text().notNull(),
+  /** Cards with the same key share one copy limit in a deck. */
+  copyKey: text().notNull(),
+  attributes: jsonb().$type<unknown>().notNull(),
+  imageUrl: text(),
+  thumbUrl: text(),
+}, (t) => [unique().on(t.game, t.externalId)]);
+
+export const printing = pgTable("printing", {
+  id: serial().primaryKey(),
+  cardId: integer().notNull().references(() => card.id),
+  /** TCGplayer product number. Unique across games. */
+  productId: integer().notNull().unique(),
+  code: text().notNull(),
+  setName: text().notNull(),
+  /** Rarity. */
+  variant: text().notNull(),
+  /** Tells apart products that share a code and rarity, e.g. "Alternate Art". */
+  label: text(),
+  url: text().notNull(),
+  /** Market price in USD by finish: "1st Edition", "Unlimited", or "Foil" in other games. */
+  prices: jsonb().$type<Record<string, number | null>>().notNull(),
+}, (t) => [index().on(t.cardId), index().on(t.code.op("text_pattern_ops"))]);
+
+// --- Collections ---
+
+export const location = pgTable("location", {
+  id: serial().primaryKey(),
+  userId: userId(),
+  // Set once at creation, so a loop of parents can't be made.
+  parentId: integer().references((): AnyPgColumn => location.id),
+  name: text().notNull(),
+  hidden: boolean().notNull().default(false),
+}, (t) => [index().on(t.userId)]);
+
+/** Each location with its full path. `hidden` is true if it or any parent is hidden. */
+export const locationPath = pgView("location_path", {
+  id: integer().notNull(),
+  userId: text().notNull(),
+  path: text().notNull(),
+  hidden: boolean().notNull(),
+  ancestors: integer().array().notNull(),
+}).as(sql`
+  with recursive tree as (
+    select id, user_id, name as path, hidden, array[id] as ancestors from location where parent_id is null
+    union all
+    select l.id, l.user_id, tree.path || ' / ' || l.name, tree.hidden or l.hidden, tree.ancestors || l.id
+    from location l join tree on l.parent_id = tree.id
+  )
+  select id, user_id, path, hidden, ancestors from tree`);
+
+export const CONDITIONS = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"] as const;
+export const condition = pgEnum("condition", CONDITIONS);
+
+/** One row per physical card. */
+export const copy = pgTable("copy", {
+  id: serial().primaryKey(),
+  printingId: integer().notNull().references(() => printing.id),
+  finish: text().notNull(),
+  condition: condition().notNull(),
+  ownerId: userId(),
+  /** Who has it now. Its location is one of the holder's. */
+  holderId: text().notNull().references(() => user.id),
+  locationId: integer().references(() => location.id),
+  hidden: boolean().notNull().default(false),
+  createdAt: now(),
+}, (t) => [index().on(t.ownerId), index().on(t.holderId), index().on(t.printingId), index().on(t.locationId)]);
+
+export const loanStatus = pgEnum("loan_status", [
+  "requested", "approved", "active", "returned", "declined", "cancelled",
+]);
+
+/** One loan per physical card, so part of a pile can come back first. */
+export const loan = pgTable("loan", {
+  id: serial().primaryKey(),
+  copyId: integer().notNull().references(() => copy.id, { onDelete: "cascade" }),
+  borrowerId: userId(),
+  status: loanStatus().notNull().default("requested"),
+  dueOn: date(),
+  /** Where the card goes back to. */
+  fromLocationId: integer().references(() => location.id, { onDelete: "set null" }),
+  createdAt: now(),
+  updatedAt: now(),
+}, (t) => [
+  // The database itself refuses to promise one card to two people.
+  uniqueIndex("loan_one_per_copy").on(t.copyId).where(sql`${t.status} in ('approved', 'active')`),
+  uniqueIndex("loan_one_request").on(t.copyId, t.borrowerId).where(sql`${t.status} = 'requested'`),
+  index().on(t.borrowerId),
+]);
