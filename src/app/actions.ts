@@ -1,0 +1,73 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireUser } from "@/core/auth";
+import * as collection from "@/core/collection";
+import { CONDITIONS } from "@/core/conditions";
+import { UserError } from "@/core/errors";
+import * as friends from "@/core/friends";
+import * as loans from "@/core/loans";
+import { db } from "@/db";
+
+const Id = z.number().int().positive().max(2 ** 31 - 1);
+const Ids = z.array(Id).min(1).max(1000);
+const Name = z.string().trim().min(1, "Give it a name.").max(60, "That name is too long.");
+
+export type Result<T = void> = { ok: true; data: T } | { ok: false; error: string };
+
+/** Signs the caller in, checks the input, and turns expected failures into messages. */
+async function run<I, T>(schema: z.ZodType<I>, input: unknown, work: (userId: string, input: I) => Promise<T>): Promise<Result<T>> {
+  const { id } = await requireUser();
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  try {
+    const data = await work(id, parsed.data);
+    revalidatePath("/", "layout");
+    return { ok: true, data };
+  } catch (error) {
+    if (error instanceof UserError) return { ok: false, error: error.message };
+    console.error(error);
+    return { ok: false, error: "Something went wrong. Nothing was changed." };
+  }
+}
+
+const NewCopies = z.object({
+  printingId: Id,
+  finish: z.string().max(50),
+  condition: z.enum(CONDITIONS),
+  locationId: Id.nullable(),
+  quantity: z.number().int().min(1, "Add at least one.").max(100, "Add at most 100 at a time."),
+});
+export const addCopies = async (input: z.infer<typeof NewCopies>) =>
+  run(NewCopies, input, (me, v) => collection.addCopies(db, me, v));
+
+const Change = z.object({
+  copyIds: Ids,
+  condition: z.enum(CONDITIONS).optional(),
+  hidden: z.boolean().optional(),
+  locationId: Id.nullable().optional(),
+});
+export const updateCopies = async (input: z.infer<typeof Change>) =>
+  run(Change, input, (me, { copyIds, ...change }) => collection.updateCopies(db, me, copyIds, change));
+export const deleteCopies = async (copyIds: number[]) =>
+  run(Ids, copyIds, (me, ids) => collection.deleteCopies(db, me, ids));
+
+const NewLocation = z.object({ name: Name, parentId: Id.nullable() });
+export const addLocation = async (input: z.infer<typeof NewLocation>) =>
+  run(NewLocation, input, (me, v) => collection.addLocation(db, me, v.name, v.parentId));
+export const setLocationHidden = async (id: number, hidden: boolean) =>
+  run(z.object({ id: Id, hidden: z.boolean() }), { id, hidden }, (me, v) => collection.setLocationHidden(db, me, v.id, v.hidden));
+export const deleteLocation = async (id: number) => run(Id, id, (me, v) => collection.deleteLocation(db, me, v));
+
+export const requestFriend = async (code: string) =>
+  run(z.string().max(40), code, (me, v) => friends.requestFriend(db, me, v));
+export const acceptFriend = async (id: number) => run(Id, id, (me, v) => friends.acceptFriend(db, me, v));
+export const removeFriend = async (id: number) => run(Id, id, (me, v) => friends.removeFriend(db, me, v));
+export const resetFriendCode = async () => run(z.undefined(), undefined, (me) => friends.resetFriendCode(db, me));
+
+const LoanRequest = z.object({ copyIds: Ids, dueOn: z.iso.date().nullable() });
+export const requestLoan = async (input: z.infer<typeof LoanRequest>) =>
+  run(LoanRequest, input, (me, v) => loans.requestLoan(db, me, v.copyIds, v.dueOn));
+export const moveLoan = async (id: number, step: loans.LoanStep) =>
+  run(z.object({ id: Id, step: z.enum(loans.LOAN_STEPS) }), { id, step }, (me, v) => loans.moveLoan(db, me, v.id, v.step));
