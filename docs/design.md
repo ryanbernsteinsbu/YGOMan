@@ -116,9 +116,9 @@ Notes:
 - Each player is only sent what they may know (`duelView`). Hands, decks, face-down cards and the extra deck of the other player leave the server as a number or a card back. Your own deck is only sent while you look through it, and the other player sees that in the log.
 - Every card has a number that changes when its pile is shuffled, so nobody can follow a card through a shuffle.
 - A card always goes to its owner's hand, deck or graveyard, and materials go to the graveyard when their monster leaves. That is all it does by itself. Whoever plays a card always chooses its zone.
-- "Start turn" draws a card. In formats with older rules (`classic` in the board: Edison and GOAT) the player who goes first draws too, and there are no Extra Monster Zones. That holds when both decks are in such a format.
-- Declared effects, attacks, shuffles, draws, Thinking and OK are lines in the log with an `effect`. Browsers play the animation and sound once when the line arrives, so nothing has to be switched off again. Only targets stay until they are cleared.
-- Sounds are made in the browser (`use-sounds.ts`), so there are no sound files. A button turns them off.
+- "Start turn" appears once the other player has ended theirs, and draws a card. The first turn starts by itself. In formats with older rules (`classic` in the board: Edison and GOAT) the player who goes first draws too, and there are no Extra Monster Zones. That holds when both decks are in such a format.
+- Declared effects, attacks, shuffles, draws, Thinking and OK are lines in the log with an `effect`. Browsers play the animation and sound once when the line arrives, so nothing has to be switched off again.
+- Sounds are made in the browser (`use-sounds.ts`), except the one for drawing (`public/sounds/draw.mp3`). A button turns them off.
 - A duel keeps its own copy of each deck. Between games you can swap side deck cards, and the loser chooses who starts.
 - Not built: timers, replays, undo, guests without an account, and Speed or Rush Duel boards.
 

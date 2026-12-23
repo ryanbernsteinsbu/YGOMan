@@ -65,8 +65,9 @@ html[data-theme="dark"] { color-scheme: dark; }
 }
 
 /* The duel table. Each plays once and ends invisible, so nothing has to take it away. */
-.fx-declare { animation: fx-declare 2s ease-out both; }
-.fx-ring { animation: fx-ring 0.9s ease-out 0.15s 2 both; }
+.fx-declare { animation: fx-declare 1s ease-out both; }
+.fx-ring { animation: fx-ring 0.45s ease-out 0.08s 2 both; }
+.fx-target { animation: fx-declare 1.2s ease-out both; }
 .fx-fade { animation: fx-fade 2.2s ease-out both; }
 .fx-strike { animation: fx-strike 2.2s ease-in-out both; }
 .fx-riffle { animation: fx-riffle 0.7s ease-in-out both; }
@@ -80,7 +81,7 @@ html[data-theme="dark"] { color-scheme: dark; }
 @keyframes fx-deal { from { opacity: 0.4; transform: translate(var(--from), -8%) rotate(4deg); } }
 @keyframes fx-ok { 0% { width: 2.5rem; opacity: 0; transform: scale(0.3); } 8% { transform: scale(1.35); } 14%, 90% { width: 2.5rem; opacity: 1; transform: none; } 100% { width: 0; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .fx-declare, .fx-strike { animation-name: fx-fade; }
+  .fx-declare, .fx-target, .fx-strike { animation-name: fx-fade; }
   .fx-ring, .fx-riffle, .fx-deal { animation: none; opacity: 0; }
   .fx-deal { opacity: 1; }
 }

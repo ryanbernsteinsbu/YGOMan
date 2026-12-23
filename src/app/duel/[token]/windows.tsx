@@ -8,9 +8,9 @@ import type { SeenCard } from "@/core/duel-rules";
 import { Back, HandCard } from "./tiles";
 
 /** The cards of one pile, above the table. The table stays usable, so a card can be dragged out. */
-export function PileWindow({ title, cards, list, marks, unseen, hidden, canDrag, onOpen, onLook, onDrag, onClose, children }: {
+export function PileWindow({ title, cards, list, unseen, hidden, canDrag, onOpen, onLook, onDrag, onClose, children }: {
   /** How many more cards there are that this player may not see. */
-  unseen: number; marks: Record<number, "target">;
+  unseen: number;
   title: string; cards: Cards; list: SeenCard[]; hidden: boolean; canDrag: boolean; onClose: () => void; children?: ReactNode;
   onOpen: (e: MouseEvent<HTMLElement>, card: SeenCard) => void; onLook: (id: number | null) => void; onDrag: (e: DragEvent<HTMLElement>, card: SeenCard) => void;
 }) {
@@ -31,7 +31,7 @@ export function PileWindow({ title, cards, list, marks, unseen, hidden, canDrag,
         <ul className="grid min-h-0 grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1.5 overflow-y-auto">
           {shown.map((c) => (
             <li key={c.uid} className={c.up || c.id === null ? "" : "opacity-90"}>
-              <HandCard card={c} cards={cards} target={c.uid in marks} draggable={canDrag} className="w-full" onOpen={(e) => onOpen(e, c)} onLook={() => onLook(c.id)} onDragStart={(e) => onDrag(e, c)} />
+              <HandCard card={c} cards={cards} draggable={canDrag} className="w-full" onOpen={(e) => onOpen(e, c)} onLook={() => onLook(c.id)} onDragStart={(e) => onDrag(e, c)} />
             </li>
           ))}
           {!wanted && Array.from({ length: unseen }, (_, i) => <li key={`unseen-${i}`} aria-label="Face-down card"><Back className="w-full" /></li>)}

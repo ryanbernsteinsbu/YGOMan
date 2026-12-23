@@ -44,7 +44,7 @@ export interface DuelCard {
   stats?: (number | null)[];
 }
 /** Something to see or hear once, when its line arrives. `at` and `to` are places. */
-export type Effect = { do: "effect" | "shuffle"; at: string } | { do: "attack"; at: string; to: string | null } | { do: "draw" | "thinking" | "ok" };
+export type Effect = { do: "target"; at: string; uids: number[] } | { do: "effect" | "shuffle"; at: string } | { do: "attack"; at: string; to: string | null } | { do: "draw" | "thinking" | "ok" };
 
 export interface LogEntry {
   n: number;
@@ -68,12 +68,11 @@ export interface DuelState {
   turn: number;
   chooser: Seat;
   active: Seat;
-  /** The active player has begun their turn, and drawn for it. */
+  /** The active player has begun their turn. The first turn begins by itself. */
   started: boolean;
   phase: number;
   /** Testing against nobody: all turns are the same player's. */
   alone: boolean;
-  marks: Record<number, "target">;
   /** Who is looking through their deck, and at which cards. null is all of it. */
   looking: [{ uids: number[] | null } | null, { uids: number[] | null } | null];
   shown: { n: number; by: Seat; ids: number[] } | null;
@@ -103,7 +102,7 @@ export const DuelMove = z.discriminatedUnion("do", [
   z.object({ do: z.literal("play"), uid: Uid, play: z.number().int().min(0), to: Place, at: z.enum(["over", "under"]).optional() }),
   /** The top cards of your own deck. */
   z.object({ do: z.literal("top"), n: Many, to: z.enum(["grave", "banished"]), up: z.boolean() }),
-  /** Random cards from a hand or extra deck: sent somewhere, or only marked. */
+  /** Random cards from a hand or extra deck: sent somewhere, or only pointed out. */
   z.object({ do: z.literal("random"), seat: Side, pile: z.enum(["hand", "extra"]), n: Many, to: z.enum(["grave", "banished", "deck"]).optional(), up: z.boolean().optional() }),
   z.object({ do: z.literal("pose"), uid: Uid, up: z.boolean().optional(), turned: z.boolean().optional() }),
   z.object({ do: z.literal("shuffle"), pile: z.enum(["hand", "deck", "extra"]) }),
@@ -115,11 +114,9 @@ export const DuelMove = z.discriminatedUnion("do", [
   z.object({ do: z.literal("point"), shown: z.number().int(), index: z.number().int().min(0) }),
   z.object({ do: z.literal("counter"), uid: Uid, by: z.number().int().min(-99).max(99) }),
   z.object({ do: z.literal("stats"), uid: Uid, stats: Stats }),
-  /** Targets a card, or stops doing so. */
   z.object({ do: z.literal("target"), uid: Uid }),
   z.object({ do: z.literal("effect"), uid: Uid }),
   z.object({ do: z.literal("attack"), uid: Uid, target: Uid.nullable() }),
-  z.object({ do: z.literal("clear") }),
   z.object({ do: z.literal("life"), seat: Side, by: z.number().int().min(-999_999).max(999_999) }),
   z.object({ do: z.literal("phase"), phase: z.number().int().min(0) }),
   /** Begins your turn and draws for it. */
@@ -143,7 +140,7 @@ export interface DuelDeck { main: number[]; extra: number[] }
 export function startDuel(board: DuelBoard, decks: [DuelDeck, DuelDeck], chooser: Seat, start = 0, random = Math.random): DuelState {
   const s: DuelState = {
     zones: {}, life: [board.life, board.life], turn: 0, chooser, active: chooser, started: false, phase: 0, alone: decks[1].main.length === 0,
-    marks: {}, looking: [null, null], shown: null, thinking: [false, false], log: [], logged: start, start, nextUid: 1, winner: null,
+    looking: [null, null], shown: null, thinking: [false, false], log: [], logged: start, start, nextUid: 1, winner: null,
   };
   for (const seat of [0, 1] as const) {
     const pile = (ids: number[], home: DuelCard["home"]) => ids.map((id): DuelCard => ({ uid: 0, id, owner: seat, by: seat, home, up: false, turned: false, counters: 0 }));
@@ -193,7 +190,8 @@ const TALK: DuelMove["do"][] = ["say", "thinking", "ok"];
 /** Does one thing. Throws a UserError if it can't be done, and never changes the state it is given. */
 export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: DuelMove, random = Math.random): DuelState {
   const s = structuredClone(old);
-  s.thinking ??= [false, false]; // missing in games saved by an older version
+  s.thinking ??= [false, false]; // both are missing in games saved by an older version
+  s.started ??= true;
   if (s.winner !== null && !TALK.includes(move.do)) throw new UserError("This game is over.");
   if (s.turn === 0 && !["first", "concede", ...TALK].includes(move.do)) throw new UserError("First choose who goes first.");
 
@@ -218,7 +216,6 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
   function take(uid: number) {
     const { key, index, card, pile } = find(s, uid);
     const from = s.zones[key];
-    delete s.marks[uid]; // it was about the card where it was
     if (pile || index > 0) { from.splice(index, 1); return { card, materials: [] as DuelCard[], from: key }; }
     delete s.zones[key];
     return { card, materials: from.slice(1), from: key };
@@ -285,7 +282,8 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       if (seat !== s.chooser) throw new UserError("Your opponent chooses who goes first.");
       s.active = move.first || s.alone ? seat : other(seat);
       s.turn = 1;
-      for (const side of [0, 1] as const) s.zones[keyOf(side, "hand")] = s.zones[keyOf(side, "deck")].splice(0, board.hand);
+      s.started = true;
+      for (const side of [0, 1] as const) s.zones[keyOf(side, "hand")] = s.zones[keyOf(side, "deck")].splice(0, board.hand + Number(Boolean(board.drawsFirst) && side === s.active));
       log(`${move.first ? "goes" : "chooses to go"} ${move.first ? "first" : "second"}`, { effect: { do: "draw" } });
       break;
     case "draw":
@@ -316,8 +314,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
         if (move.seat !== seat) throw new UserError("Only its owner can move those cards.");
         moveCards(uids, move.to, { up: move.up, at: move.to === "deck" ? "shuffle" : undefined }, `moves % ${what} to the ${board.piles[move.to].name}${move.up === false ? ", face-down" : ""}`);
       } else {
-        for (const uid of uids) s.marks[uid] = "target";
-        log(`picks ${uids.length === 1 ? "a card" : `${uids.length} cards`} ${what}`);
+        log(`picks % ${what}`, { ids: uids.map((uid) => find(s, uid).card.id), only: move.seat, effect: { do: "target", at: keyOf(move.seat, move.pile), uids } });
       }
       break;
     }
@@ -386,12 +383,10 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       break;
     }
     case "target": {
-      const { card, pile } = find(s, move.uid);
+      const { key, card, pile } = find(s, move.uid);
       if (pile === "deck") throw new UserError("Cards in a deck can't be targeted.");
-      if (s.marks[card.uid]) { delete s.marks[card.uid]; break; }
-      s.marks[card.uid] = "target";
       // Someone else's hidden card stays hidden from whoever points at it.
-      log("targets %", seenByAll(card.uid) ? { ids: [card.id] } : { ids: [card.id], only: card.by });
+      log("targets %", { ...(seenByAll(card.uid) ? { ids: [card.id] } : { ids: [card.id], only: card.by }), effect: { do: "target", at: key, uids: [card.uid] } });
       break;
     }
     case "effect": {
@@ -408,9 +403,6 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
         { ids: [attacker.card.id, ...(target && seenByAll(target.card.uid) ? [target.card.id] : [])], effect: { do: "attack", at: attacker.key, to: target?.key ?? null } });
       break;
     }
-    case "clear":
-      s.marks = {}; s.shown = null;
-      break;
     case "life": {
       const before = s.life[move.seat];
       s.life[move.seat] = Math.max(0, before + move.by);
@@ -421,7 +413,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       if (seat !== s.active) throw new UserError("It isn't your turn.");
       if (!board.phases[move.phase]) throw new UserError("That phase doesn't exist.");
       s.phase = move.phase;
-      s.marks = {}; s.shown = null;
+      s.shown = null;
       log(`enters the ${board.phases[move.phase].name}`);
       break;
     case "start": {
@@ -429,8 +421,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       if (s.started) throw new UserError("Your turn has already started.");
       s.started = true;
       const text = `starts turn ${s.turn}`;
-      if (s.turn === 1 && !board.drawsFirst) log(text);
-      else if (!s.zones[keyOf(seat, "deck")].length) log(`${text}, but has no card to draw`);
+      if (!s.zones[keyOf(seat, "deck")].length) log(`${text}, but has no card to draw`);
       else moveCards(deckOf(1), "hand", {}, `${text} and draws %`);
       break;
     }
@@ -438,7 +429,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       if (seat !== s.active) throw new UserError("It isn't your turn.");
       log(`ends turn ${s.turn}`);
       s.turn++; s.started = false; s.phase = 0; s.active = s.alone ? seat : other(seat);
-      s.marks = {}; s.shown = null; s.thinking = [false, false];
+      s.shown = null; s.thinking = [false, false];
       break;
     case "token": {
       const { slot, side } = slotOf(move.to);
@@ -467,9 +458,6 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       s.winner = other(seat);
       log("gives up");
   }
-  // Marks belong to cards on the table and in hands. Elsewhere, and after a shuffle, they mean nothing.
-  const there = new Set(Object.entries(s.zones).flatMap(([key, cards]) => (readKey(key).pile === "deck" ? [] : cards.map((card) => card.uid))));
-  for (const uid of Object.keys(s.marks)) if (!there.has(Number(uid))) delete s.marks[Number(uid)];
   s.log = s.log.slice(-MAX_LOG);
   return s;
 }
@@ -488,10 +476,9 @@ export function duelView(s: DuelState, seats: Seat[], after: number) {
     });
     return [key, { count: cards.length, cards: seen }];
   }));
-  const { start, life, turn, chooser, active, started, phase, alone, marks, shown, thinking, winner } = s;
+  const { start, life, turn, chooser, active, started, phase, alone, shown, thinking, winner } = s;
   return {
-    zones, start, life, turn, chooser, active, started, phase, alone, marks, shown, winner,
-    thinking: thinking ?? [false, false],
+    zones, start, life, turn, chooser, active, phase, alone, shown, winner, started: started ?? true, thinking: thinking ?? [false, false],
     looking: s.looking.map((look) => look && { some: look.uids !== null }),
     log: s.log.filter((entry) => entry.n > after).map(({ only, ...entry }): SeenEntry => {
       if (only === undefined || seats.includes(only)) return entry;

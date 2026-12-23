@@ -117,7 +117,7 @@ test("players only move their own cards, and only what is possible", () => {
   expect(() => g.act(0, { do: "move", uids: [999_999], to: "grave" })).toThrow("isn't there");
 });
 
-test("tokens, counters, stats, positions and marks", () => {
+test("tokens, counters, stats, positions and targets", () => {
   const g = game();
   g.act(0, { do: "token", id: 7, to: "1:m5", turned: true, stats: [0, 1000] });
   const token = g.at("1:m5")[0].uid;
@@ -128,23 +128,23 @@ test("tokens, counters, stats, positions and marks", () => {
   g.act(1, { do: "pose", uid: token, turned: false });
   g.act(0, { do: "target", uid: token });
   expect(g.at("1:m5")[0]).toMatchObject({ counters: 0, stats: [500, null], turned: false });
-  expect(g.s.marks).toEqual({ [token]: "target" });
+  expect(g.last().effect).toEqual({ do: "target", at: "1:m5", uids: [token] });
   g.act(1, { do: "move", uids: [token], to: "grave" });
   expect(g.at("1:grave")).toEqual([]);
-  expect(g.s.marks).toEqual({});
   g.act(0, { do: "random", seat: 1, pile: "hand", n: 1 });
-  expect(Object.keys(g.s.marks)).toHaveLength(1);
+  // Whoever has the hand is told which card it was; the one who picked it isn't.
+  expect(duelView(g.s, [1], 0).log.at(-1)!.ids).toHaveLength(1);
+  expect(duelView(g.s, [0], 0).log.at(-1)).toMatchObject({ count: 1, effect: { at: "1:hand", uids: [expect.any(Number)] } });
+  expect(duelView(g.s, [0], 0).log.at(-1)!.ids).toBeUndefined();
   g.act(0, { do: "random", seat: 0, pile: "extra", n: 6, to: "banished", up: false });
   expect(g.at("0:banished").every((c) => !c.up)).toBe(true);
   expect(g.last().only).toBe(0);
 });
 
-test("starting a turn draws a card, except on the first turn of newer formats", () => {
+test("a turn is started after the other player has ended theirs, and draws a card", () => {
   const g = game();
   expect(() => g.act(1, { do: "start" })).toThrow("isn't your turn");
-  g.act(0, { do: "start" });
-  expect(g.at("0:hand")).toHaveLength(5);
-  expect(() => g.act(0, { do: "start" })).toThrow("already started");
+  expect(() => g.act(0, { do: "start" })).toThrow("already started"); // the first turn starts by itself
   g.act(0, { do: "end" });
   g.act(1, { do: "start" });
   expect(g.at("1:hand")).toHaveLength(6);
@@ -154,7 +154,7 @@ test("starting a turn draws a card, except on the first turn of newer formats", 
   expect(old.slots.some((slot) => slot.shared)).toBe(false);
   expect(boardFor(board, ["edison", "tcg"])).toBe(board);
   const first = playDuel(startDuel(old, [deck(1), deck(1001)], 0), old, 0, { do: "first", first: true });
-  expect(playDuel(first, old, 0, { do: "start" }).zones["0:hand"]).toHaveLength(6);
+  expect([first.zones["0:hand"].length, first.zones["1:hand"].length]).toEqual([6, 5]); // they drew on the first turn
   expect(() => playDuel(first, old, 0, { do: "move", uids: [first.zones["0:hand"][0].uid], to: "e1" })).toThrow("doesn't exist");
   const empty = { ...g.act(1, { do: "end" }), zones: { ...g.s.zones, "0:deck": [] } };
   expect(playDuel(empty, board, 0, { do: "start" })).toMatchObject({ started: true }); // nobody gets stuck
@@ -166,7 +166,7 @@ test("declaring an effect tells everyone which card and where, and changes nothi
   const zones = structuredClone(g.s.zones);
   for (let i = 0; i < 2; i++) g.act(0, { do: "effect", uid });
   expect(duelView(g.s, [1], 0).log.slice(-2)).toMatchObject([0, 1].map(() => ({ ids: [id], effect: { do: "effect", at: "0:hand" } })));
-  expect(g.s).toMatchObject({ zones, marks: {}, shown: null });
+  expect(g.s).toMatchObject({ zones, shown: null });
   expect(() => g.act(1, { do: "effect", uid })).toThrow("opponent's");
 });
 

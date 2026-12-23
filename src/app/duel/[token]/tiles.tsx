@@ -4,7 +4,7 @@ import { Crosshair, Swords, Zap } from "lucide-react";
 import type { CSSProperties, DragEvent, MouseEvent, ReactNode } from "react";
 import { CardImage } from "@/components/card-image";
 import type { Cards } from "@/core/deck-rules";
-import type { SeenCard, SeenEntry } from "@/core/duel-rules";
+import type { SeenCard } from "@/core/duel-rules";
 import type { DuelBoard } from "@/games/types";
 
 /** Cards on the table are small, so the small pictures do. Many large ones at once would hold up clicks. */
@@ -17,7 +17,6 @@ export const Back = ({ className = "" }: { className?: string }) => (
 export interface TileProps {
   card: SeenCard;
   cards: Cards;
-  target: boolean;
   draggable: boolean;
   onOpen: (e: MouseEvent<HTMLElement>) => void;
   onLook: () => void;
@@ -38,24 +37,28 @@ function Stats({ card, cards, board }: { card: SeenCard; cards: Cards; board: Du
   );
 }
 
-const Badge = ({ className, children }: { className: string; children: ReactNode }) => <span className={`pointer-events-none grid place-items-center rounded-full text-white shadow-lg ${className}`}>{children}</span>;
-const Target = () => <Badge className="absolute inset-0 z-10 m-auto size-8 bg-[#c22a20] [&>svg]:size-5"><Crosshair /></Badge>;
+const RED = "#c22a20", BLUE = "#1d6fd1";
+/** A large sign for something that just happened. */
+const Sign = ({ color, className = "", children }: { color: string; className?: string; children: ReactNode }) => (
+  <span className={`grid size-[calc(var(--cw)*0.8)] place-items-center rounded-full text-white shadow-lg [&>svg]:size-3/5 ${className}`} style={{ background: color }}>{children}</span>
+);
+const Target = ({ className = "" }: { className?: string }) => <Sign color={RED} className={className}><Crosshair /></Sign>;
 
 /** A card in a hand, a pile or a list. Its owner sees its face even if it is face-down. */
-export function HandCard({ card, cards, target, draggable, onOpen, onLook, onDragStart, className = "" }: TileProps & { className?: string }) {
+export function HandCard({ card, cards, draggable, onOpen, onLook, onDragStart, target, className = "" }: TileProps & { /** Changes each time it is targeted. */ target?: number; className?: string }) {
   return (
     <button
       type="button" data-uid={card.uid} draggable={draggable} aria-label={nameOf(card, cards)} className={`relative block cursor-pointer ${className}`}
       onClick={onOpen} onPointerEnter={onLook} onFocus={onLook} onDragStart={onDragStart}
     >
       {card.id === null ? <Back className="w-full" /> : <CardImage cardId={card.id} sizes={SMALL} />}
-      {target && <Target />}
+      {target && <span key={target} data-fx="target" className="pointer-events-none absolute inset-0 z-40 grid place-items-center"><Target className="fx-target aspect-square size-auto! w-4/5!" /></span>}
     </button>
   );
 }
 
 /** A card in a zone, with its materials showing behind it. */
-export function FieldCard({ card, materials, cards, board, target, draggable, onOpen, onLook, onDragStart, mine, stats }: TileProps & { materials: SeenCard[]; board: DuelBoard; mine: boolean; stats: boolean }) {
+export function FieldCard({ card, materials, cards, board, draggable, onOpen, onLook, onDragStart, mine, stats }: TileProps & { materials: SeenCard[]; board: DuelBoard; mine: boolean; stats: boolean }) {
   const face = (c: SeenCard, down = false) => (c.id === null || down ? <Back className="w-full" /> : <CardImage cardId={c.id} sizes={SMALL} />);
   return (
     <button
@@ -74,7 +77,6 @@ export function FieldCard({ card, materials, cards, board, target, draggable, on
       {card.up && (stats || card.stats) && <Stats card={card} cards={cards} board={board} />}
       {card.counters > 0 && <span className="absolute top-0 left-0 z-10 grid size-6 place-items-center rounded-full bg-[#ffd34d] text-xs font-bold text-black shadow" title="Counters">{card.counters}</span>}
       {materials.length > 0 && <span className="absolute top-0 right-0 z-10 rounded bg-black/80 px-1 text-xs font-bold text-white" title="Materials">×{materials.length}</span>}
-      {target && <Target />}
     </button>
   );
 }
@@ -97,14 +99,12 @@ export function stack(count: number): CSSProperties {
 interface Place { col: number; row: number }
 const cell = (at: Place) => ({ gridColumn: at.col + 1, gridRow: at.row + 1 });
 
-/** A card whose effect is declared, over the place where it is. */
-export const Declared = ({ entry, style, className = "" }: { entry: SeenEntry; style?: CSSProperties; className?: string }) => (
-  <div aria-hidden data-fx="effect" style={style} className={`pointer-events-none z-40 grid place-items-center *:col-start-1 *:row-start-1 ${className}`}>
-    <span className="fx-ring aspect-square w-(--cw) rounded-full border-4 border-[#3b9cff] bg-[#3b9cff]/25" />
-    <span className="fx-declare relative w-(--cw) rounded-[4%] shadow-[0_0_2rem_0.4rem_#3b9cff]">
-      {entry.ids && <CardImage cardId={entry.ids[0]} sizes={SMALL} />}
-      <Badge className="absolute -top-3 -right-3 size-7 bg-[#1d6fd1] [&>svg]:size-4"><Zap /></Badge>
-    </span>
+/** A declared effect or a target, over the place where the card is. `card` is only left out where the card itself is in sight. */
+export const Declared = ({ kind, card, style, className = "" }: { kind: "effect" | "target"; card?: number; style?: CSSProperties; className?: string }) => (
+  <div aria-hidden data-fx={kind} style={style} className={`pointer-events-none z-40 grid place-items-center *:col-start-1 *:row-start-1 ${className}`}>
+    {kind === "effect" && <span className="fx-ring aspect-square w-(--cw) rounded-full border-4 border-[#3b9cff] bg-[#3b9cff]/25" />}
+    {card !== undefined && <span className={`${kind === "effect" ? "fx-declare shadow-[0_0_2rem_0.4rem_#3b9cff]" : "fx-target"} w-(--cw) rounded-[4%]`}><CardImage cardId={card} sizes={SMALL} /></span>}
+    {kind === "effect" ? <Sign color={BLUE} className="fx-declare"><Zap /></Sign> : <Target className="fx-target" />}
   </div>
 );
 
@@ -123,7 +123,7 @@ export function Strike({ n, board, from, to }: { n: number; board: DuelBoard; fr
         <defs><marker id={`head-${n}`} viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0382c" /></marker></defs>
         <line x1={from.col * 100 + 50} y1={from.row * 100 + 50} x2={to.col * 100 + 50} y2={to.row * 100 + 50} stroke="#e0382c" strokeWidth="9" strokeLinecap="round" opacity="0.85" markerEnd={`url(#head-${n})`} />
       </svg>
-      <span aria-hidden style={{ ...cell(from), "--dx": `calc(var(--w) * ${to.col - from.col})`, "--dy": `calc(var(--h) * ${to.row - from.row})` } as CSSProperties} className="fx-strike pointer-events-none z-30 grid place-items-center"><Badge className="size-11 bg-[#c22a20] [&>svg]:size-7"><Swords /></Badge></span>
+      <span aria-hidden style={{ ...cell(from), "--dx": `calc(var(--w) * ${to.col - from.col})`, "--dy": `calc(var(--h) * ${to.row - from.row})` } as CSSProperties} className="fx-strike pointer-events-none z-30 grid place-items-center"><Sign color={RED}><Swords /></Sign></span>
     </>
   );
 }
