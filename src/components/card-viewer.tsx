@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardDetail } from "@/core/cards";
 import { CardImage } from "./card-image";
 import { PrintingName } from "./card-search";
@@ -12,8 +12,14 @@ export function CardViewer({ cardId, onClose, children }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const [card, setCard] = useState<CardDetail | "failed" | null>(null);
 
+  // Closing before removal is what puts the cursor back where it was.
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
   useEffect(() => {
-    dialog.current?.showModal();
     const abort = new AbortController();
     fetch(`/api/cards/${cardId}`, { signal: abort.signal })
       .then((res) => (res.ok ? res.json() : Promise.reject()))
@@ -26,7 +32,7 @@ export function CardViewer({ cardId, onClose, children }: {
       ref={dialog}
       aria-label={card && card !== "failed" ? card.name : "Card"}
       className="m-auto w-[min(56rem,calc(100vw-1.5rem))] rounded-2xl border border-line bg-panel p-0 text-ink backdrop:bg-black/60"
-      onClose={onClose}
+      onClose={(e) => !e.currentTarget.open && onClose()}
       onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
     >
       <div className="grid gap-6 p-5 sm:grid-cols-[15rem_1fr] sm:p-6">

@@ -27,7 +27,7 @@ export function CardSearch({ onPick, autoFocus }: { onPick: (hit: CardHit) => vo
         const hits: CardHit[] = await res.json();
         setFound({ query: wanted, hits });
         // Enter was pressed before the results arrived.
-        if (enterFor.current === wanted && hits[0]) onPick(hits[0]);
+        if (enterFor.current === wanted && hits[0]) pick(hits[0]);
         enterFor.current = null;
       } catch {
         if (!abort.signal.aborted) setFound({ query: wanted, failed: true });
