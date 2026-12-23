@@ -77,6 +77,8 @@ Notes:
 - Every change saves the whole deck after half a second. The version number stops two open tabs from overwriting each other.
 - Share makes a full copy with its own link. Editing or deleting the original doesn't change it, and anyone signed in can save it as their own deck. There is no way to withdraw a link yet.
 - In the search, picking a monster kind drops the ones no real card has with it. The combinations are read from the catalogue.
+- Deck pages use the whole window, so cards grow with it, up to 10 in a row. Below 1024 px the card search becomes a bottom sheet.
+- The total cost adds the cheapest printing of every card in all zones.
 - Undo keeps whole decks in memory until the page closes. It covers cards, order, flags, format and imports, not the name or notes.
 - Leaving an illegal or unsaved deck asks first. Browsers don't let a page stop their own Back button.
 - `src/core/deck-rules.ts` holds the rules. It runs in the browser and knows no game.

@@ -23,7 +23,7 @@ export default async function SharedDeck({ params }: PageProps<"/share/[token]">
   const [me, cards] = await Promise.all([currentUser(), loadDeckCards(db, allIds(doc))]);
   const game = getGame(gameId);
   return (
-    <main className="mx-auto max-w-[90rem] px-4 py-6">
+    <main className="px-4 py-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <Link className="font-semibold" href="/">Card collection</Link>
         <ShareActions token={token} signedIn={Boolean(me)} />

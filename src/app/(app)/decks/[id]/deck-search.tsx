@@ -89,7 +89,7 @@ export function DeckSearch({ gameId, game, format, sets, combos, inDeck, onPick,
   return (
     <section
       aria-label="Card search"
-      className="panel flex min-h-0 flex-col p-3 text-sm lg:sticky lg:top-3 lg:max-h-[calc(100dvh-1.5rem)]"
+      className="flex min-h-0 flex-1 flex-col p-3 text-sm"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); onDropCard(); }}
     >
@@ -100,7 +100,7 @@ export function DeckSearch({ gameId, game, format, sets, combos, inDeck, onPick,
           <input type="search" className="filter" aria-label="Set name or code" placeholder="Set" list={setList} autoComplete="off" value={set} onChange={(e) => setSet(e.target.value)} />
           <datalist id={setList}>{sets.map((s) => <option key={s} value={s} />)}</datalist>
         </div>
-        <div className="grid max-h-[38dvh] gap-2 overflow-y-auto">
+        <div className="grid max-h-[38dvh] gap-2 overflow-y-auto max-lg:max-h-[24dvh]">
           {filters.map((f) => (f.kind === "range"
             ? <RangeBox key={f.id} label={f.label} value={(fields[f.id] as Range | undefined) ?? {}} onChange={(range) => setFields((old) => ({ ...old, [f.id]: range }))} />
             : f.options.length > MANY
@@ -133,7 +133,7 @@ export function DeckSearch({ gameId, game, format, sets, combos, inDeck, onPick,
       <p role="status" className="py-1 text-muted">
         {failed ? "Search isn't answering. Try again in a moment." : result?.key === key && !result.cards.length ? "No cards match." : ""}
       </p>
-      <ul className={`min-h-40 flex-1 overflow-y-auto ${result && result.key !== key ? "opacity-60" : ""}`}>
+      <ul className={`min-h-40 flex-1 overflow-y-auto overscroll-contain ${result && result.key !== key ? "opacity-60" : ""}`}>
         {result?.cards.map((card) => (
           <li key={card.id} className="flex items-center">
             <ResultButton card={card} format={format.id} count={inDeck(card)} onPick={onPick} hover={hover} onDrag={onDrag} />

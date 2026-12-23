@@ -23,10 +23,11 @@ export function HoverWindow({ hover, control, format, flags }: { hover: Hover; c
   const { card, at } = hover;
   const [width, gap, edge] = [340, 4, 8];
   const { innerWidth, innerHeight } = window;
-  const beside = hover.beside && at.left - width - gap >= edge;
+  const roomLeft = at.left - width - gap >= edge;
+  const beside = hover.beside && (roomLeft || at.width > 1.6 * width); // over the far end of a long row, away from its name
   const down = at.top + at.bottom < innerHeight; // towards the side with more room
   const start = beside ? (down ? at.top : innerHeight - at.bottom) : down ? at.bottom + gap : innerHeight - at.top + gap;
-  const left = beside ? at.left - width - gap : Math.max(edge, Math.min((at.left + at.right - width) / 2, innerWidth - width - edge));
+  const left = beside ? (roomLeft ? at.left - width - gap : at.right - width) : Math.max(edge, Math.min((at.left + at.right - width) / 2, innerWidth - width - edge));
   return (
     <div
       aria-hidden
@@ -67,11 +68,11 @@ export function CardFacts({ card, format }: { card: DeckCard; format: string }) 
 export function TileFace({ card, format, flags, showIcons }: { card: DeckCard; format: string; flags: string[]; showIcons: boolean }) {
   return (
     <>
-      <CardImage cardId={card.id} />
-      <RuleLabel card={card} format={format} className="absolute top-0.5 left-0.5" />
+      <CardImage cardId={card.id} sizes="(min-width: 64rem) 9vw, 21vw" />
+      <RuleLabel card={card} format={format} className="absolute top-0.5 left-0.5 h-[max(1.25rem,16cqw)]! min-w-[max(1.25rem,16cqw)]! text-[length:max(0.75rem,9.5cqw)]!" />
       <span aria-hidden className="absolute inset-x-0 bottom-0">
         {showIcons && <CardIcons card={card} />}
-        {flags.length > 0 && <span className="block truncate rounded-b-[4%] bg-black/75 px-1 text-[0.65rem] leading-4 text-white">{flags.join(", ")}</span>}
+        {flags.length > 0 && <span className="block truncate rounded-b-[4%] bg-black/75 px-1 text-[length:max(0.65rem,7cqw)] leading-normal text-white">{flags.join(", ")}</span>}
       </span>
     </>
   );

@@ -47,6 +47,12 @@ export const copies = (doc: DeckDoc, cards: Cards, copyKey: string) =>
 export const totalPoints = (doc: DeckDoc, cards: Cards) =>
   allIds(doc).reduce((sum, id) => sum + (cards[id].formats[doc.format]?.points ?? 0), 0);
 
+/** What every card in the deck costs at its cheapest, and how many copies have no known price. */
+export function totalPrice(doc: DeckDoc, cards: Cards) {
+  const prices = allIds(doc).map((id) => cards[id].price);
+  return { cost: prices.reduce<number>((total, p) => total + (p ?? 0), 0), unknown: prices.filter((p) => p === null).length };
+}
+
 const sum = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Why a card already in the deck can't move to a zone, or null if it can. */

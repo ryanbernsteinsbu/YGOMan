@@ -8,13 +8,14 @@ import { useAction } from "@/components/use-action";
 import { useStoredFlag } from "@/components/use-stored-flag";
 import {
   addAt, allIds, type Cards, change, copies, type DeckCard, type DeckDoc, drawHand, findProblems, formatOf, type History, move, type Place, redo, removeAt,
-  setFlags, sortDeck, start, switchFormat, totalPoints, undo, whyNotAdd, whyNotMove,
+  setFlags, sortDeck, start, switchFormat, totalPoints, totalPrice, undo, whyNotAdd, whyNotMove,
 } from "@/core/deck-rules";
 import type { DeckSave } from "@/core/decks";
 import type { DeckSettings } from "@/games/types";
 import { CardDetails } from "./card-details";
 import { CardIcons, HoverWindow, TileFace } from "./card-tile";
 import { DeckSearch } from "./deck-search";
+import { SearchPanel } from "./search-panel";
 import { useAutosave } from "./use-autosave";
 import { hoverProps, useHover } from "./use-hover";
 import { useLeaveWarning } from "./use-leave-warning";
@@ -44,7 +45,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
   const { hover, control: hovering } = useHover();
   const [showIcons, setShowIcons] = useStoredFlag("card-icons");
   const [open, setOpen] = useState<{ card: DeckCard; place: Place | null } | null>(null);
-  const [tab, setTab] = useState<"deck" | "search">("deck");
+  const [searching, setSearching] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [spotlight, setSpotlight] = useState<string | null>(null);
   const [hand, setHand] = useState<number[] | null>(null);
@@ -141,13 +142,14 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
   const flagCounts = new Map<string, number>();
   for (const id of main) for (const f of doc.flags[id] ?? []) flagCounts.set(f, (flagCounts.get(f) ?? 0) + 1);
   const points = totalPoints(doc, cards);
+  const { cost, unknown } = totalPrice(doc, cards);
 
   const tile = (id: number, place: Place) => {
     const card = cards[id];
     const flags = doc.flags[id] ?? [];
     const bad = problems.badCards.has(id);
     return (
-      <li key={`${place.index}-${id}`} className={`group relative ${spotlight && !flags.includes(spotlight) ? "opacity-25" : ""}`}>
+      <li key={`${place.index}-${id}`} className={`group @container relative ${spotlight && !flags.includes(spotlight) ? "opacity-25" : ""}`}>
         <button
           draggable={!readOnly}
           aria-label={`${card.name}${bad ? ", breaks the format's rules" : ""}${flags.length ? `, flags: ${flags.join(", ")}` : ""}`}
@@ -180,7 +182,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
   };
 
   return (
-    <div onPointerDown={() => hovering.close()}>
+    <div data-wide onPointerDown={() => hovering.close()}>
       <div className="flex flex-wrap items-end gap-3 text-sm">
         <label className="label">Format
           <select className="field" value={doc.format} disabled={readOnly || server.pending} onChange={(e) => changeFormat(e.target.value)}>
@@ -212,14 +214,10 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
         )}
       </div>
 
-      <div className="mt-4 flex gap-2 lg:hidden" role="tablist">
-        {!readOnly && (["deck", "search"] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className="chip min-h-10 flex-1 justify-center text-sm!" onClick={() => setTab(t)}>{t === "deck" ? `Deck (${total})` : "Search cards"}</button>)}
-      </div>
-
-      <div className={`mt-4 grid items-start gap-4 ${readOnly ? "" : "lg:grid-cols-[1fr_22rem] xl:grid-cols-[1fr_25rem]"}`}>
-        <div className={`min-w-0 ${tab === "deck" ? "" : "hidden lg:block"}`}>
+      <div className={`mt-4 grid items-start gap-4 ${readOnly ? "" : `lg:grid-cols-[1fr_22rem] xl:grid-cols-[1fr_clamp(25rem,20vw,34rem)] ${searching ? "max-lg:pb-[80dvh]" : "max-lg:pb-16"}`}`}>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-stretch gap-2">
+            <div className="flex flex-wrap items-stretch gap-2">
               {groups.map((g) => (
                 <button
                   key={g.id} className="grid size-14 cursor-pointer content-center rounded-lg text-center text-white disabled:cursor-default" style={{ background: g.color }}
@@ -229,6 +227,10 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
                 </button>
               ))}
               <div className="panel grid size-14 content-center text-center"><span className="text-xl leading-6 font-bold tabular-nums">{main.length}</span><span className="text-[0.65rem] text-muted">Total</span></div>
+              <div className="panel grid h-14 content-center px-3 text-center" title="The cheapest printing of every card in the main, extra and side deck">
+                <span className="text-xl leading-6 font-bold tabular-nums">{cost.toLocaleString("en-US", { style: "currency", currency: "USD" })}</span>
+                <span className="text-[0.65rem] text-muted">Total cost{unknown > 0 && `, ${unknown} without a price`}</span>
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {!readOnly && (
@@ -303,8 +305,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
         </div>
 
         {!readOnly && (
-          <div className={tab === "search" ? "" : "hidden lg:block"}>
-            {message && <p className="mb-2 text-sm text-danger lg:hidden">{message}</p>}
+          <SearchPanel open={searching} setOpen={setSearching} total={total} message={message}>
             <DeckSearch
               gameId={gameId} game={game} format={format} sets={sets} combos={combos}
               inDeck={(card) => copies(doc, cards, card.copyKey)}
@@ -316,7 +317,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
                 else add(card, how === "side" ? game.zones.find((z) => z.any)?.id ?? card.zone! : card.zone!);
               }}
             />
-          </div>
+          </SearchPanel>
         )}
       </div>
 

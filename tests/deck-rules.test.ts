@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import {
-  addAt, type Cards, change, type DeckCard, drawHand, emptyDeck, findProblems, move, redo, removeAt, setFlags, sortDeck, start, switchFormat, toggleTag, totalPoints, undo,
+  addAt, type Cards, change, type DeckCard, drawHand, emptyDeck, findProblems, move, redo, removeAt, setFlags, sortDeck, start, switchFormat, toggleTag, totalPoints, totalPrice, undo,
   whyNotAdd, whyNotMove,
 } from "@/core/deck-rules";
 import { deck as game } from "@/games/ygo/deck";
@@ -48,6 +48,12 @@ test("Genesys counts points everywhere, warns over the cap, and never blocks on 
   expect(add(doc, 1)).toContain("allows 3");
   expect(findProblems(doc, cards, game).messages.join()).toContain("120 points, over the cap of 100");
   expect(findProblems({ ...doc, pointCap: 120 }, cards, game).messages.join()).not.toContain("cap");
+});
+
+test("the cost counts every copy in every zone, and says what has no price", () => {
+  const priced: Cards = { ...cards, 1: card(1, "A", { price: 1.5 }), 4: card(4, "B", { zone: "extra", price: 10 }) };
+  expect(totalPrice(deck({ main: [1, 1, 2], extra: [4], side: [1] }), priced)).toEqual({ cost: 14.5, unknown: 1 });
+  expect(totalPrice(deck({}), priced)).toEqual({ cost: 0, unknown: 0 });
 });
 
 test("problems name every broken rule and mark the cards", () => {
