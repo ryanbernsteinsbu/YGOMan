@@ -67,6 +67,8 @@ export interface DuelState {
   /** 0 until someone has chosen who goes first. */
   turn: number;
   chooser: Seat;
+  /** The dice that decided who chooses, both players at a time until one is higher. Left out if nobody had to roll. */
+  rolls?: [number, number][];
   active: Seat;
   /** The active player has begun their turn. The first turn begins by itself. */
   started: boolean;
@@ -91,7 +93,7 @@ const Many = z.number().int().min(1).max(60);
 const Place = z.string().max(20);
 const Stats = z.array(z.number().int().min(-1).max(99_999).nullable()).max(4);
 export const DuelMove = z.discriminatedUnion("do", [
-  /** Whoever won the toss says if they go first. */
+  /** Whoever may choose says if they go first. */
   z.object({ do: z.literal("first"), first: z.boolean() }),
   z.object({ do: z.literal("draw"), n: Many }),
   /** `to` is a pile's name, which means the owner's, or the key of a zone. `at` is where in the pile, or in an occupied zone. */
@@ -136,10 +138,14 @@ const MAX_LOG = 300;
 
 export interface DuelDeck { main: number[]; extra: number[] }
 
-/** Shuffles both decks. Nobody has a hand yet, because whoever goes first is chosen without seeing one. */
-export function startDuel(board: DuelBoard, decks: [DuelDeck, DuelDeck], chooser: Seat, start = 0, random = Math.random): DuelState {
+/** Shuffles both decks. Nobody has a hand yet, because whoever goes first is chosen without seeing one. If `known` is null, dice decide who chooses. */
+export function startDuel(board: DuelBoard, decks: [DuelDeck, DuelDeck], known: Seat | null, start = 0, random = Math.random): DuelState {
+  const rolls: [number, number][] = [];
+  const equal = () => rolls.every(([a, b]) => a === b);
+  if (known === null) while (equal()) rolls.push([die(random), die(random)]);
+  const chooser = known ?? (rolls.at(-1)![0] > rolls.at(-1)![1] ? 0 : 1);
   const s: DuelState = {
-    zones: {}, life: [board.life, board.life], turn: 0, chooser, active: chooser, started: false, phase: 0, alone: decks[1].main.length === 0,
+    zones: {}, life: [board.life, board.life], turn: 0, chooser, rolls: rolls.length ? rolls : undefined, active: chooser, started: false, phase: 0, alone: decks[1].main.length === 0,
     looking: [null, null], shown: null, thinking: [false, false], log: [], logged: start, start, nextUid: 1, winner: null,
   };
   for (const seat of [0, 1] as const) {
@@ -148,9 +154,11 @@ export function startDuel(board: DuelBoard, decks: [DuelDeck, DuelDeck], chooser
     s.zones[keyOf(seat, "deck")] = mix(s, pile(decks[seat].main, "deck"), random);
     s.zones[keyOf(seat, "extra")] = pile(decks[seat].extra, "extra").map((card) => ({ ...card, uid: s.nextUid++ }));
   }
+  for (const roll of rolls) for (const by of [0, 1] as const) s.log.push({ n: ++s.logged, by, text: `rolls a die: ${roll[by]}` });
   return s;
 }
 
+const die = (random: () => number) => 1 + Math.floor(random() * 6);
 const mix = (s: DuelState, cards: DuelCard[], random: () => number) => shuffle(cards, random).map((card) => ({ ...card, uid: s.nextUid++ }));
 
 /** May this player see the card's face? null asks for what everyone may see. */
@@ -441,7 +449,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       break;
     }
     case "roll":
-      log(move.what === "die" ? `rolls a die: ${1 + Math.floor(random() * 6)}` : `flips a coin: ${random() < 0.5 ? "heads" : "tails"}`);
+      log(move.what === "die" ? `rolls a die: ${die(random)}` : `flips a coin: ${random() < 0.5 ? "heads" : "tails"}`);
       break;
     case "say":
       log(move.text, { chat: true });
@@ -476,9 +484,9 @@ export function duelView(s: DuelState, seats: Seat[], after: number) {
     });
     return [key, { count: cards.length, cards: seen }];
   }));
-  const { start, life, turn, chooser, active, started, phase, alone, shown, thinking, winner } = s;
+  const { start, life, turn, chooser, rolls, active, started, phase, alone, shown, thinking, winner } = s;
   return {
-    zones, start, life, turn, chooser, active, phase, alone, shown, winner, started: started ?? true, thinking: thinking ?? [false, false],
+    zones, start, life, turn, chooser, rolls, active, phase, alone, shown, winner, started: started ?? true, thinking: thinking ?? [false, false],
     looking: s.looking.map((look) => look && { some: look.uids !== null }),
     log: s.log.filter((entry) => entry.n > after).map(({ only, ...entry }): SeenEntry => {
       if (only === undefined || seats.includes(only)) return entry;

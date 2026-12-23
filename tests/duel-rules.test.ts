@@ -29,6 +29,14 @@ test("a game starts with 5 cards each, after the winner of the toss has chosen",
   expect([s.zones["0:hand"].length, s.zones["1:hand"].length, s.zones["0:deck"].length, s.zones["1:extra"].length]).toEqual([5, 5, 35, 15]);
 });
 
+test("dice decide who chooses, and equal numbers are rolled again", () => {
+  const numbers = [0.5, 0.5, 0.1, 0.9]; // 4 and 4, then 1 and 6
+  const s = startDuel(board, [deck(1), deck(1001)], null, 0, () => numbers.shift() ?? 0.3);
+  expect(s).toMatchObject({ chooser: 1, active: 1, turn: 0, rolls: [[4, 4], [1, 6]] });
+  expect(s.log.map((l) => [l.by, l.text.at(-1)])).toEqual([[0, "4"], [1, "4"], [0, "1"], [1, "6"]]);
+  expect(startDuel(board, [deck(1), deck(1001)], 0).rolls).toBeUndefined(); // whoever lost the last game chooses
+});
+
 test("a normal turn: draw, summon, set, attack, life points, end turn", () => {
   const g = game();
   g.act(0, { do: "draw", n: 1 });

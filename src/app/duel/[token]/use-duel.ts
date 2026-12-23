@@ -59,7 +59,7 @@ export function useDuel(token: string) {
       if (document.visibilityState === "visible") lastSeen = performance.now();
       // A tab nobody looks at for long stops asking, so it doesn't keep a hosted database awake for days.
       const view = latest.current?.view;
-      if (!abort.signal.aborted && performance.now() - lastSeen < FORGOTTEN_MS) timer = setTimeout(ask, view?.status === "playing" && !view.solo ? POLL_MS : SLOW_MS);
+      if (!abort.signal.aborted && performance.now() - lastSeen < FORGOTTEN_MS) timer = setTimeout(ask, view && !view.solo && view.players.length > 1 && view.status !== "over" ? POLL_MS : SLOW_MS);
     }
     void ask();
     const onVisible = () => { if (document.visibilityState === "visible") void ask(); };

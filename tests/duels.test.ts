@@ -70,10 +70,10 @@ test("a friend is invited, both get ready, play, side and play again", async () 
   const lastLine = over.table!.log.at(-1)!.n;
 
   await act(ann, table, { type: "again" });
-  const mine = (await view(table, ann)).deck!.zones;
-  await expect(act(ann, table, { type: "side", zones: { ...mine, main: [...mine.main, main[0]] } })).rejects.toThrow("cards of your deck");
-  await expect(act(ann, table, { type: "side", zones: { main: [...main, extra[0]], extra: [extra[1]], side } })).rejects.toThrow("wrong part");
-  await act(ann, table, { type: "side", zones: { main: [...main.slice(1), side[0]], extra, side: [side[1], main[0]] } });
+  await expect(act(ann, table, { type: "side", into: token, out: main[0] })).rejects.toThrow("take the place"); // not in the side deck
+  await expect(act(ann, table, { type: "side", into: side[0], out: extra[0] })).rejects.toThrow("take the place"); // a main deck card
+  await act(ann, table, { type: "side", into: side[0], out: main[0] });
+  expect((await view(table, ann)).deck!.zones).toEqual({ main: [side[0], ...main.slice(1)], extra, side: [main[0], side[1]] });
   await act(ann, table, { type: "ready", ready: true });
   await act(bob, table, { type: "ready", ready: true });
   const next = await view(table, ann, lastLine);

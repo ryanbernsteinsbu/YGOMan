@@ -57,32 +57,45 @@ export function Lobby({ view, cards, game, friends, decks, act }: { view: RoomVi
             <button className={mine.ready ? "btn min-h-12!" : "btn-main min-h-12! px-8!"} disabled={!view.deck} onClick={() => act({ type: "ready", ready: !mine.ready })}>{mine.ready ? <X /> : <Check />}{mine.ready ? "Not ready after all" : "Ready"}</button>
           </div>
           <p className="mt-2 text-sm text-muted">{mine.ready ? (full ? "Waiting for the other player." : "The game starts when someone joins and is ready.") : "The game starts when both players are ready."}</p>
-          {view.deck && <Siding zones={view.deck.zones} cards={cards} game={game} disabled={mine.ready} onChange={(zones) => act({ type: "side", zones })} />}
+          {view.deck && <Siding zones={view.deck.zones} cards={cards} game={game} disabled={mine.ready} onSwap={(into, out) => act({ type: "side", into, out })} />}
         </section>
       )}
     </div>
   );
 }
 
-/** Click a side deck card to put it in, or any other card to take it out. The saved deck stays as it is. */
-function Siding({ zones, cards, game, disabled, onChange }: { zones: Record<string, number[]>; cards: Cards; game: DeckSettings; disabled: boolean; onChange: (zones: Record<string, number[]>) => void }) {
+/** Choose a side deck card and the card it replaces, in either order. The saved deck stays as it is. */
+function Siding({ zones, cards, game, disabled, onSwap }: { zones: Record<string, number[]>; cards: Cards; game: DeckSettings; disabled: boolean; onSwap: (into: number, out: number) => void }) {
+  const [picked, setPicked] = useState<{ zone: string; index: number } | null>(null);
   const side = game.zones.find((z) => z.any)?.id;
   if (!side || !zones[side]?.length) return null;
-  const move = (from: string, index: number) => {
-    const id = zones[from][index];
-    const to = from === side ? cards[id]?.zone : side;
-    if (to) onChange({ ...zones, [from]: zones[from].toSpliced(index, 1), [to]: [...(zones[to] ?? []), id] });
-  };
+  const chosen = picked && !disabled ? zones[picked.zone]?.[picked.index] ?? null : null;
+  /** The part of the deck a card is in, or would go to from the side deck. */
+  const home = (zone: string, id: number) => (zone === side ? cards[id]?.zone : zone);
+  const partner = (zone: string, id: number) => chosen !== null && (zone === side) !== (picked!.zone === side) && home(zone, id) === home(picked!.zone, chosen);
+  function click(zone: string, index: number) {
+    const id = zones[zone][index];
+    if (!partner(zone, id)) { setPicked(picked?.zone === zone && picked.index === index ? null : { zone, index }); return; }
+    setPicked(null);
+    if (zone === side) onSwap(id, chosen!); else onSwap(chosen!, id);
+  }
   return (
     <details className="mt-4 border-t border-line pt-4" open>
       <summary className="cursor-pointer font-semibold">Swap side deck cards <span className="font-normal text-muted">for this duel only</span></summary>
+      <p role="status" className="mt-2 text-sm text-muted">{chosen === null ? "Choose a card, then the card it changes places with. Every part of your deck keeps its size." : <>Now choose the card that changes places with <b className="text-ink">{cards[chosen]?.name}</b>.</>}</p>
       {[side, ...game.zones.map((z) => z.id).filter((id) => id !== side)].map((zone) => (
         <div key={zone} className="mt-3">
           <h3 className="mb-1 text-sm">{game.zones.find((z) => z.id === zone)!.name} <span className="text-muted tabular-nums">{zones[zone]?.length ?? 0}</span></h3>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))] gap-1">
-            {zones[zone]?.map((id, i) => (
-              <li key={`${id}-${i}`}><button className="block w-full cursor-pointer disabled:cursor-default" disabled={disabled} title={cards[id]?.name} aria-label={`${zone === side ? "Put in" : "Take out"} ${cards[id]?.name}`} onClick={() => move(zone, i)}><CardImage cardId={id} /></button></li>
-            ))}
+            {zones[zone]?.map((id, i) => {
+              const isPicked = chosen !== null && picked!.zone === zone && picked!.index === i;
+              return (
+                <li key={`${id}-${i}`}><button
+                  className={`block w-full cursor-pointer rounded-[4%] disabled:cursor-default ${isPicked ? "outline-3 outline-offset-1 outline-accent" : chosen !== null && !partner(zone, id) ? "opacity-35" : ""}`}
+                  disabled={disabled} aria-pressed={isPicked} title={cards[id]?.name} aria-label={cards[id]?.name} onClick={() => click(zone, i)}
+                ><CardImage cardId={id} /></button></li>
+              );
+            })}
           </ul>
         </div>
       ))}

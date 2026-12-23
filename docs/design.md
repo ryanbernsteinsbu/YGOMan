@@ -119,7 +119,7 @@ Notes:
 - "Start turn" appears once the other player has ended theirs, and draws a card. The first turn starts by itself. In formats with older rules (`classic` in the board: Edison and GOAT) the player who goes first draws too, and there are no Extra Monster Zones. That holds when both decks are in such a format.
 - Declared effects, attacks, shuffles, draws, Thinking and OK are lines in the log with an `effect`. Browsers play the animation and sound once when the line arrives, so nothing has to be switched off again.
 - Sounds are made in the browser (`use-sounds.ts`), except the one for drawing (`public/sounds/draw.mp3`). A button turns them off.
-- A duel keeps its own copy of each deck. Between games you can swap side deck cards, and the loser chooses who starts.
+- A duel keeps its own copy of each deck. Before each game you can swap side deck cards one for one, so no part of the deck changes size. Dice decide who chooses who starts the first game (the server rolls, and browsers show it), and after that the loser chooses.
 - Not built: timers, replays, undo, guests without an account, and Speed or Rush Duel boards.
 
 ## Realize

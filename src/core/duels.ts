@@ -32,7 +32,8 @@ export const DuelAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("leave") }),
   z.object({ type: z.literal("invite"), userId: z.string() }),
   z.object({ type: z.literal("deck"), deck: z.number().int().positive() }),
-  z.object({ type: z.literal("side"), zones: z.record(z.string(), z.array(z.number().int().positive()).max(1000)) }),
+  /** Swaps one card of the side deck for one of the main or extra deck, so no part of the deck changes size. */
+  z.object({ type: z.literal("side"), into: z.number().int().positive(), out: z.number().int().positive() }),
   z.object({ type: z.literal("ready"), ready: z.boolean() }),
   z.object({ type: z.literal("move"), as: z.union([z.literal(0), z.literal(1)]), move: DuelMove }),
   z.object({ type: z.literal("again") }),
@@ -60,7 +61,7 @@ async function readDeck(db: Db, userId: string, id: number) {
 
 const begin = (row: Pick<Row, "game">, players: Duelist[]) => {
   const parts = players.map((p) => (p.deck ? partsOf(row.game, p.deck.zones) : { main: [], extra: [] }));
-  const chooser: Seat = isSolo(players) ? 0 : players[0].lost ? 0 : players[1].lost ? 1 : Math.random() < 0.5 ? 0 : 1;
+  const chooser: Seat | null = isSolo(players) ? 0 : players[0].lost ? 0 : players[1].lost ? 1 : null;
   return startDuel(boardOf(row), [parts[0], parts[1]], chooser, Date.now());
 };
 
@@ -89,8 +90,6 @@ async function checkFriend(db: Db, userId: string, friend: string) {
 export async function getDuel(db: Db, token: string): Promise<Row | null> {
   return (await db.select().from(duel).where(eq(duel.token, token)))[0] ?? null;
 }
-
-const sorted = (zones: Zones) => Object.values(zones).flat().sort((a, b) => a - b).join();
 
 export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAction) => db.transaction(async (tx) => {
   const [row] = await tx.select().from(duel).where(eq(duel.token, token)).for("update");
@@ -131,12 +130,12 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
     }
     case "side": {
       const { deck } = playersOnly(); waitingOnly();
-      const zones = getGame(row.game).deck.zones;
-      if (!deck || sorted(action.zones) !== sorted(deck.zones)) throw new UserError("Only the cards of your deck can be swapped.");
-      const cards = await loadDeckCards(tx, Object.values(action.zones).flat());
-      const fits = Object.entries(action.zones).every(([id, ids]) => { const zone = zones.find((z) => z.id === id); return zone && (zone.any || ids.every((c) => cards[c]?.zone === id)); });
-      if (!fits) throw new UserError("A card is in the wrong part of the deck.");
-      await save({ players: withMine({ deck: { ...deck, zones: action.zones }, ready: false }) });
+      const side = getGame(row.game).deck.zones.find((z) => z.any)?.id ?? "";
+      const home = (await loadDeckCards(tx, [action.into]))[action.into]?.zone ?? "";
+      const at = { side: deck?.zones[side]?.indexOf(action.into) ?? -1, home: deck?.zones[home]?.indexOf(action.out) ?? -1 };
+      if (!deck || at.side < 0 || at.home < 0) throw new UserError("Swap a side deck card for one that it can take the place of.");
+      const zones = { ...deck.zones, [side]: deck.zones[side].with(at.side, action.out), [home]: deck.zones[home].with(at.home, action.into) };
+      await save({ players: withMine({ deck: { ...deck, zones }, ready: false }) });
       return;
     }
     case "ready": {

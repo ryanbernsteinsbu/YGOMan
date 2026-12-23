@@ -13,6 +13,7 @@ import { useStoredFlag } from "@/components/use-stored-flag";
 import { type DuelMove, keyOf, other, type Pile, readKey, type Seat, type SeenCard, slotKeys, type TableView } from "@/core/duel-rules";
 import type { DuelBoard, DuelPlay } from "@/games/types";
 import type { Option } from "./duel-room";
+import { DiceRoll } from "./dice";
 import { Amount, type Group, type Item, Menu, Popup, StatsForm, TokenForm } from "./popup";
 import { Log, PlayerBox, Signal } from "./side-panel";
 import { Back, Declared, FieldCard, HandCard, placeOf, Riffle, SMALL, stack, Strike } from "./tiles";
@@ -55,6 +56,8 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
   useSounds(log, muted);
 
   const zone = (key: string) => table.zones[key] ?? EMPTY;
+  /** The dice for who goes first have landed, or there are none to see. */
+  const [rolled, setRolled] = useState(!table.rolls || table.turn > 0);
   const sit = (seat: Seat) => { setMe(seat); setSince(newest); };
   const send = (move: DuelMove, as: Seat = me) => act({ type: "move", as, move });
   const look = (id: number | null) => { if (id !== null) setLooked(id); };
@@ -335,10 +338,11 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
           {effects.map(({ entry, effect }) => (effect.do === "attack" ? <Strike key={entry.n} n={entry.n} board={board} from={locate(effect.at)} to={effect.to ? locate(effect.to) : { col: (board.columns - 1) / 2, row: entry.by === me ? -0.4 : board.rows - 0.6 }} />
             : effect.do === "shuffle" ? <Riffle key={entry.n} at={locate(effect.at)} />
               : readKey(effect.at).pile !== "hand" && <Declared key={entry.n} kind={effect.do} card={effect.do === "effect" || readKey(effect.at).pile ? entry.ids?.[0] : undefined} style={at(locate(effect.at))} />))}
-          {table.turn === 0 && !over && (
+          {(table.turn === 0 || !rolled) && !over && (
             <div className="absolute inset-0 z-20 m-auto grid h-fit w-fit max-w-[90%] gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
-              {seats.includes(table.chooser)
-                ? <><p className="font-semibold">{solo ? "Do you want to go first?" : "You choose who goes first."}</p><div className="flex justify-center gap-2"><button className="btn-main" onClick={() => send({ do: "first", first: true }, table.chooser)}>Go first</button><button className="btn" onClick={() => { void send({ do: "first", first: false }, table.chooser); if (solo && !table.alone) sit(other(table.chooser)); }}>Go second</button></div></>
+              {table.rolls && <DiceRoll rolls={table.rolls} names={names} order={[them, me]} onDone={() => setRolled(true)} />}
+              {!rolled ? <p className="text-sm text-muted">The higher number chooses who goes first.</p> : seats.includes(table.chooser)
+                ? <><p className="font-semibold">{solo ? "Do you want to go first?" : table.rolls ? "You rolled higher, so you choose who goes first." : "You choose who goes first."}</p><div className="flex justify-center gap-2"><button className="btn-main" onClick={() => send({ do: "first", first: true }, table.chooser)}>Go first</button><button className="btn" onClick={() => { void send({ do: "first", first: false }, table.chooser); if (solo && !table.alone) sit(other(table.chooser)); }}>Go second</button></div></>
                 : <p>{names[table.chooser]} is choosing who goes first.</p>}
             </div>
           )}
@@ -359,7 +363,7 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
             <>
               <span className="mr-1 text-sm text-muted tabular-nums">Turn {table.turn}</span>
               {board.phases.map((p, i) => <button key={p.short} className="chip min-h-8! px-2.5! disabled:aria-pressed:opacity-100" title={p.name} aria-label={p.name} aria-pressed={table.phase === i && table.turn > 0} disabled={!ready || turnSeat === null} onClick={() => send({ do: "phase", phase: i }, turnSeat!)}>{p.short}</button>)}
-              {turnSeat !== null && !table.started ? <button className="btn-main min-h-8!" disabled={!ready} onClick={() => send({ do: "start" }, turnSeat)}><Play />Start turn</button>
+              {turnSeat !== null && table.turn > 0 && !table.started ? <button className="btn-main min-h-8!" disabled={!ready} onClick={() => send({ do: "start" }, turnSeat)}><Play />Start turn</button>
                 : <button className="btn-main min-h-8!" disabled={!ready || turnSeat === null} onClick={() => { const next = table.alone ? turnSeat! : other(turnSeat!); void send({ do: "end" }, turnSeat!); if (solo) sit(next); }}><StepForward />End turn</button>}
             </>
           )}
@@ -387,7 +391,7 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
           </div>
         )}
         {!plays && <p className="text-sm text-muted">You&apos;re watching. Hands and face-down cards stay hidden.</p>}
-        <Log log={log} names={names} cards={cards} canTalk={plays} onLook={look} onSay={(text) => void send({ do: "say", text })} />
+        <Log log={rolled ? log : [] /* it would give the numbers away */} names={names} cards={cards} canTalk={plays} onLook={look} onSay={(text) => void send({ do: "say", text })} />
       </aside>
 
       {windowKey && opened && (
