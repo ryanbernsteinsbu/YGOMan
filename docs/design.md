@@ -79,6 +79,7 @@ Notes:
 - In the search, picking a monster kind drops the ones no real card has with it. The combinations are read from the catalogue.
 - Deck pages use the whole window, so cards grow with it, up to 10 in a row. Below 1024 px the card search becomes a bottom sheet.
 - The total cost adds the cheapest printing of every card in all zones.
+- Suggest flags guesses from the card text with patterns in `src/games/ygo/flags.ts`, at most 3 per card. It only fills cards without flags. An AI model would judge better, but would cost money and need re-running for new cards.
 - Undo keeps whole decks in memory until the page closes. It covers cards, order, flags, format and imports, not the name or notes.
 - Leaving an illegal or unsaved deck asks first. Browsers don't let a page stop their own Back button.
 - `src/core/deck-rules.ts` holds the rules. It runs in the browser and knows no game.

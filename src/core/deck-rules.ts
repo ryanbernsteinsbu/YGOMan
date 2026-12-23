@@ -18,6 +18,7 @@ export interface DeckCard {
   stats: { label: string; value: string }[];
   text: string;
   icons: CardIcon[];
+  suggestedFlags: string[];
   price: number | null;
   copyKey: string;
   /** Its home zone, or null if it can't be in a deck. */
@@ -117,6 +118,13 @@ export function move(doc: DeckDoc, from: Place, to: Place): DeckDoc {
 }
 
 export const setFlags = (doc: DeckDoc, id: number, flags: string[]): DeckDoc => ({ ...doc, flags: { ...doc.flags, [id]: flags } });
+
+/** Flags every card that has no flags yet with the game's guesses. Flags people chose stay as they are. */
+export function addSuggestedFlags(doc: DeckDoc, cards: Cards) {
+  const added = [...new Set(allIds(doc))].filter((id) => !doc.flags[id]?.length && cards[id].suggestedFlags.length);
+  if (!added.length) return { doc, added: 0 };
+  return { doc: { ...doc, flags: { ...doc.flags, ...Object.fromEntries(added.map((id) => [id, cards[id].suggestedFlags])) } }, added: added.length };
+}
 
 /** Moves the deck to another format, exchanging cards for the version that format plays. */
 export const switchFormat = (doc: DeckDoc, game: DeckSettings, format: string, swaps: Record<number, number>): DeckDoc => ({

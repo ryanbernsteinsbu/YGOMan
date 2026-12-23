@@ -116,6 +116,8 @@ export interface GameModule<Attrs = unknown> {
   zoneOf(attributes: Attrs): string | null;
   /** Which group counts this card, and its part of that group's breakdown. */
   groupOf(attributes: Attrs): { group: string; part: string } | null;
+  /** Deck flags this card probably deserves, best first. Rough guesses are fine. */
+  suggestFlags(attributes: Attrs): string[];
   deck: DeckSettings;
 }
 
@@ -125,4 +127,5 @@ export const defineGame = <Attrs>(game: GameModule<Attrs>): GameModule => ({
   describe: (attributes) => game.describe(game.attributes.parse(attributes)),
   zoneOf: (attributes) => game.zoneOf(game.attributes.parse(attributes)),
   groupOf: (attributes) => game.groupOf(game.attributes.parse(attributes)),
+  suggestFlags: (attributes) => game.suggestFlags(game.attributes.parse(attributes)),
 });

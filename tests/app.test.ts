@@ -35,6 +35,7 @@ const pebbles = defineGame({
   describe: (a) => ({ typeLine: a.weight ? `Pebble, ${a.weight}g` : "Peb", stats: [], text: "", icons: [] }),
   zoneOf: (a) => (a.weight > 1 ? "pile" : null),
   groupOf: () => null,
+  suggestFlags: () => [],
   deck: { formats: [{ id: "free", name: "Free" }], zones: [{ id: "pile", name: "Pile", min: 0, max: 9 }], groups: [], filters: [], flags: [], handSize: 1 },
   listFormats: [{
     id: "csv", name: "Pebble list", extension: "txt",

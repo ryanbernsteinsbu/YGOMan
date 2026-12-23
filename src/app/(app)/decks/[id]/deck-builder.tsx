@@ -7,7 +7,7 @@ import { ListInput, type ListFormatInfo, saveListText } from "@/components/list-
 import { useAction } from "@/components/use-action";
 import { useStoredFlag } from "@/components/use-stored-flag";
 import {
-  addAt, allIds, type Cards, change, copies, type DeckCard, type DeckDoc, drawHand, findProblems, formatOf, type History, move, type Place, redo, removeAt,
+  addAt, addSuggestedFlags, allIds, type Cards, change, copies, type DeckCard, type DeckDoc, drawHand, findProblems, formatOf, type History, move, type Place, redo, removeAt,
   setFlags, sortDeck, start, switchFormat, totalPoints, totalPrice, undo, whyNotAdd, whyNotMove,
 } from "@/core/deck-rules";
 import type { DeckSave } from "@/core/decks";
@@ -89,6 +89,12 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
     dragged.current = null;
     if (!item || readOnly) return;
     if (item.from) moveCard(item.from, to); else add(item.card, to.zone, to.index);
+  }
+
+  function suggestFlags() {
+    const { doc: next, added } = addSuggestedFlags(doc, cards);
+    edit(() => next);
+    setMessage(added ? `Added flags to ${added} ${added === 1 ? "card" : "cards"}. They are guesses from the card text, so check them.` : "Nothing to add: every card has flags already, or no guess fits.");
   }
 
   const changeFormat = (next: string) => server.run(() => cardsForFormat(gameId, [...new Set([...allIds(doc), ...Object.keys(doc.flags).map(Number)])], next), (found) => {
@@ -240,6 +246,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, lists, initialCards, 
                 </>
               )}
               <button className="btn aria-pressed:border-accent aria-pressed:bg-accent/15" aria-pressed={showIcons} onClick={() => setShowIcons(!showIcons)}>Card icons</button>
+              {!readOnly && <button className="btn" disabled={!total} title="Guesses flags for cards that have none" onClick={suggestFlags}>Suggest flags</button>}
               <button className="btn" disabled={main.length < game.handSize} onClick={() => setHand(drawHand(main, game.handSize))}>Draw {game.handSize}</button>
               {!readOnly && <button className="btn" aria-expanded={importing} onClick={() => setImporting(!importing)}>Import</button>}
               {lists.map((l) => <button key={l.id} className="btn" disabled={!total || server.pending} onClick={() => exportList(l)}>{l.extension ? "Download" : "Copy"} {l.name}</button>)}

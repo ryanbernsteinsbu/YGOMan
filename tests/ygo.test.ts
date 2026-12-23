@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { games } from "@/games";
 import { ygo } from "@/games/ygo";
@@ -134,4 +134,26 @@ test("cards show the right icons, and every icon has a picture", () => {
   const files = new Set(readdirSync("public/icons/ygo"));
   const wanted = Object.entries(PICTURES).flatMap(([group, values]) => values.map((v) => `${group}-${v.toLowerCase().replace(/[^a-z]+/g, "-")}.svg`));
   expect([...wanted, "level.svg", "rank.svg", "link.svg"].filter((f) => !files.has(f))).toEqual([]);
+});
+
+test("flags are guessed from the card text", () => {
+  const guess = (desc: string, more: Partial<YgoproCard> = {}) =>
+    ygo.suggestFlags(buildCatalog([card(1, "X", [], { desc, ...more })], []).cards[0].attributes);
+  const spell = { attribute: undefined, typeline: undefined, atk: null, def: null, level: null, frameType: "spell", race: "Normal", humanReadableCardType: "Normal Spell" };
+  expect(guess("When a card or effect is activated that includes any of these effects (Quick Effect): You can discard this card; negate that effect.")[0]).toBe("Hand trap");
+  expect(guess("During your opponent's Main Phase (Quick Effect): You can send this card from your hand to the GY; negate its effects.")[0]).toBe("Hand trap");
+  expect(guess("(Quick Effect): You can target 1 monster your opponent controls; destroy it.")).not.toContain("Hand trap");
+  expect(guess("Destroy all monsters your opponent controls.", spell)).toEqual(["Board breaker"]);
+  expect(guess("Destroy all monsters on your opponent's side of the field.", spell)).toEqual(["Board breaker"]);
+  expect(guess("Target 1 Spell/Trap on the field; destroy it.", spell)).toEqual(["Removal"]);
+  expect(guess("Negate the effects of all face-up monsters on the field.", { ...spell, frameType: "trap", race: "Continuous" })).toEqual(["Floodgate"]);
+  expect(guess("If this card is Normal Summoned: You can add 1 Dragon monster from your Deck to your hand.", { level: 4 })).toEqual(["1 card starter", "Searcher"]);
+  expect(guess("Draw 2 cards.", spell)).toEqual(["Draw"]);
+  expect(guess("Just a story.", { frameType: "normal", typeline: ["Dragon", "Normal"] })).toEqual(["Brick"]);
+
+  // Every guess is one of the flags people can also pick by hand.
+  const source = readFileSync("src/games/ygo/flags.ts", "utf8");
+  const guesses = [...source.matchAll(/^ {4}\["([^"]+)", /gm)].map((m) => m[1]);
+  expect(guesses.length).toBeGreaterThan(10);
+  expect(guesses.filter((g) => !ygo.deck.flags.some((group) => group.flags.includes(g)))).toEqual([]);
 });

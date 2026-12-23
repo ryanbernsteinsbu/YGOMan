@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
 import {
-  addAt, type Cards, change, type DeckCard, drawHand, emptyDeck, findProblems, move, redo, removeAt, setFlags, sortDeck, start, switchFormat, toggleTag, totalPoints, totalPrice, undo,
+  addAt, addSuggestedFlags, type Cards, change, type DeckCard, drawHand, emptyDeck, findProblems, move, redo, removeAt, setFlags, sortDeck, start, switchFormat, toggleTag, totalPoints, totalPrice, undo,
   whyNotAdd, whyNotMove,
 } from "@/core/deck-rules";
 import { deck as game } from "@/games/ygo/deck";
 
 const card = (id: number, name: string, more: Partial<DeckCard> = {}): DeckCard => ({
-  id, name, typeLine: "", stats: [], text: "", icons: [], price: null, copyKey: name, zone: "main", group: "Monster", part: "Effect",
+  id, name, typeLine: "", stats: [], text: "", icons: [], suggestedFlags: [], price: null, copyKey: name, zone: "main", group: "Monster", part: "Effect",
   formats: { tcg: { limit: 3 }, genesys: { limit: 3, points: 30 } }, values: { atk: id * 100 }, ...more,
 });
 const cards: Cards = {
@@ -64,6 +64,15 @@ test("problems name every broken rule and mark the cards", () => {
   expect(findProblems(deck({ main: Array(61).fill(1) }), cards, game).messages.join()).toContain("at most 60");
   const legal = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i, card(i, `Card ${i}`)]));
   expect(findProblems(deck({ main: Object.keys(legal).map(Number) }), legal, game).messages).toEqual([]);
+});
+
+test("suggested flags only fill cards without any", () => {
+  const known: Cards = { ...cards, 1: card(1, "A", { suggestedFlags: ["Draw"] }), 2: card(2, "B", { suggestedFlags: ["Brick"] }) };
+  const doc = deck({ main: [1, 1, 2, 6] }, { flags: { 2: ["Mine"] } });
+  const first = addSuggestedFlags(doc, known);
+  expect(first).toMatchObject({ added: 1, doc: { flags: { 1: ["Draw"], 2: ["Mine"] } } });
+  expect(first.doc.flags[6]).toBeUndefined();
+  expect(addSuggestedFlags(first.doc, known)).toEqual({ added: 0, doc: first.doc });
 });
 
 test("moving puts a card exactly where it was dropped", () => {

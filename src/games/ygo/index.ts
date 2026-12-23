@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineGame } from "../types";
 import { loadCatalog } from "./catalog";
 import { deck, monsterPart } from "./deck";
+import { suggestFlags } from "./flags";
 import { icons, levelName } from "./icons";
 import { ydk, ydke } from "./lists";
 
@@ -53,6 +54,7 @@ export const ygo = defineGame<YgoAttributes>({
   },
   listFormats: [ydk, ydke],
   deck,
+  suggestFlags,
   groupOf: (a) => (a.kind === "Other" ? null : { group: a.kind, part: a.kind === "Monster" ? monsterPart(a.frame) : a.race }),
   zoneOf: (a) => (a.frame === "token" || a.frame === "skill" ? null : EXTRA_DECK.test(a.frame) ? "extra" : "main"),
 });
