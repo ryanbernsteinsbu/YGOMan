@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, Link as LinkIcon, LogIn, LogOut, Play, UserPlus, X } from "lucide-react";
+import { LogIn, LogOut, Play, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { saveListText } from "@/components/list-text";
+import { CopyLink } from "@/components/copy-link";
 import { type DraftSettings, whyNotStart } from "@/core/draft-rules";
 import type { DraftView } from "@/core/drafts";
 import type { DeckSettings } from "@/games/types";
@@ -12,7 +12,6 @@ import type { Act } from "./use-draft";
 export function WaitingRoom({ token, view, game, friends, signedIn, act }: {
   token: string; view: DraftView; game: DeckSettings; friends: { id: string; name: string }[]; signedIn: boolean; act: Act;
 }) {
-  const [copied, setCopied] = useState(false);
   const { settings } = view;
   const problem = whyNotStart(settings, view.players.length, view.cube);
   const free = friends.filter((f) => !view.players.some((p) => p.id === f.id) && !view.invited.some((i) => i.id === f.id));
@@ -49,7 +48,7 @@ export function WaitingRoom({ token, view, game, friends, signedIn, act }: {
         </section>
         <section className="panel grid gap-3 p-4">
           <h2 className="font-semibold">Invite people</h2>
-          <button className="btn justify-self-start" onClick={async () => { await saveListText(window.location.href, "", null); setCopied(true); }}>{copied ? <Check /> : <LinkIcon />}{copied ? "Link copied" : "Copy link"}</button>
+          <CopyLink path="" />
           <p className="text-sm text-muted">Anyone with the link can join. They don&apos;t need an account.</p>
           {free.length > 0 && <div className="flex flex-wrap gap-2">{free.map((f) => <button key={f.id} className="btn" onClick={() => act({ type: "invite", userId: f.id })}><UserPlus />Invite {f.name}</button>)}</div>}
         </section>

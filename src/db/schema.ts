@@ -6,8 +6,10 @@ import {
 import { CONDITIONS } from "../core/conditions";
 import type { DeckDoc, DeckKind } from "../core/deck-rules";
 import type { DraftSettings, DraftState, Player } from "../core/draft-rules";
-import type { DuelState } from "../core/duel-rules";
+import type { DuelState, Seat, TableView } from "../core/duel-rules";
 import type { Duelist } from "../core/duels";
+import type { Step } from "../core/replay-rules";
+import type { ReplayPlayer } from "../core/replays";
 import type { FormatRule } from "../games/types";
 
 const now = () => timestamp({ withTimezone: true }).notNull().defaultNow();
@@ -229,12 +231,39 @@ export const duel = pgTable("duel", {
   players: jsonb().$type<Duelist[]>().notNull(),
   invited: text().array().notNull().default([]),
   state: jsonb().$type<DuelState>(),
+  /** Where this game is being recorded. */
+  replay: text(),
   version: integer().notNull().default(1),
   /** When each player's browser last asked, in ms since 1970, by player id. */
   seen: jsonb().$type<Record<string, number>>().notNull().default({}),
   createdAt: now(),
   updatedAt: now(),
 }, (t) => [index().using("gin", t.players), index().using("gin", t.invited)]);
+
+/** One recorded game. It outlives its duel. */
+export const replay = pgTable("replay", {
+  /** Also the link that lets people watch it. */
+  token: text().primaryKey(),
+  game: text().notNull(),
+  formats: text().array().notNull(),
+  players: jsonb().$type<ReplayPlayer[]>().notNull(),
+  /** The table before the first move. */
+  first: jsonb().$type<TableView>().notNull(),
+  winner: integer().$type<Seat>(),
+  turns: integer().notNull().default(0),
+  /** Players who keep it. Without any, it is deleted some days after the game. */
+  savedBy: text().array().notNull().default([]),
+  /** null while the game is being played. */
+  endedAt: timestamp({ withTimezone: true }),
+  createdAt: now(),
+}, (t) => [index().using("gin", t.players)]);
+
+/** What each move changed, one row each, so that a move never rewrites the ones before it. */
+export const replayStep = pgTable("replay_step", {
+  id: serial().primaryKey(),
+  replay: text().notNull().references(() => replay.token, { onDelete: "cascade" }),
+  step: jsonb().$type<Step>().notNull(),
+}, (t) => [index().on(t.replay, t.id)]);
 
 /** One draft session. Every change locks the row and writes it whole, so two picks can't overwrite each other. */
 export const draft = pgTable("draft", {

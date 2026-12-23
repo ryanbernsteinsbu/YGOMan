@@ -11,6 +11,7 @@ import { listDuelInvites, listDuels } from "@/core/duels";
 import { listFriends } from "@/core/friends";
 import { db } from "@/db";
 import { getGame } from "@/games";
+import { History } from "./history";
 import { NewDuel } from "./new-duel";
 
 export const metadata: Metadata = { title: "Duel" };
@@ -19,13 +20,25 @@ const STATUS = { waiting: "Waiting room", playing: "Playing", over: "Finished" }
 
 export default async function Duels({ searchParams }: PageProps<"/duel">) {
   const me = await requireUser();
-  const [decks, { friends }, duels, invites, { deck }] = await Promise.all([listDecks(db, me.id), listFriends(db, me.id), listDuels(db, me.id), listDuelInvites(db, me.id), searchParams]);
+  const { deck, tab } = await searchParams;
+  const head = (
+    <>
+      <h1>Duel</h1>
+      <nav aria-label="Duel" className="mt-4 flex gap-2">
+        {[{ name: "Play", href: "/duel", on: tab !== "history" }, { name: "History", href: "/duel?tab=history", on: tab === "history" }].map(({ name, href, on }) => (
+          <Link key={name} className="btn aria-[current=page]:border-accent aria-[current=page]:bg-accent/15" aria-current={on ? "page" : undefined} href={href}>{name}</Link>
+        ))}
+      </nav>
+    </>
+  );
+  if (tab === "history") return <>{head}<History userId={me.id} /></>;
+  const [decks, { friends }, duels, invites] = await Promise.all([listDecks(db, me.id), listFriends(db, me.id), listDuels(db, me.id), listDuelInvites(db, me.id)]);
   const playable = decks.filter((d) => d.kind !== "cube" && getGame(d.game).duel && cubeParts(d.doc, getGame(d.game).deck).main.length > 0)
     .map((d) => ({ id: d.id, game: d.game, name: d.userId === me.id ? d.name : `${d.name} (${d.userName})` }));
   return (
     <>
-      <h1>Duel</h1>
-      <p className="mt-2 text-muted">Play full games with your decks. You move every card yourself, so nothing checks the rules.</p>
+      {head}
+      <p className="mt-5 text-muted">Play full games with your decks. You move every card yourself, so nothing checks the rules.</p>
       {invites.length > 0 && (
         <ul className="panel mt-5 divide-y divide-line border-accent">
           {invites.map((i) => <li key={i.token} className="flex items-center justify-between gap-3 p-3"><span><b>{i.hostName}</b> wants to duel you.</span><Link className="btn-main" href={`/duel/${i.token}`}>Open</Link></li>)}

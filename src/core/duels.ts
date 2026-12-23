@@ -8,9 +8,11 @@ import type { DuelBoard } from "@/games/types";
 import type { Cards } from "./deck-rules";
 import { getDeck, loadDeckCards } from "./decks";
 import { cubeParts } from "./draft-rules";
-import { boardFor, DuelMove, duelView, playDuel, type Seat, startDuel } from "./duel-rules";
+import { boardFor, DuelMove, duelView, playDuel, type Seat, startDuel, type TableView } from "./duel-rules";
 import { UserError } from "./errors";
 import { friendIds } from "./friends";
+import type { Step } from "./replay-rules";
+import { addStep, endReplay, startReplay } from "./replays";
 
 type Zones = Record<string, number[]>;
 export interface Duelist {
@@ -59,10 +61,12 @@ async function readDeck(db: Db, userId: string, id: number) {
   return { game: deck.game, deck: { name: deck.name, format: deck.doc.format, zones: deck.doc.zones } };
 }
 
-const begin = (row: Pick<Row, "game">, players: Duelist[]) => {
+/** A new game, and the recording of it. */
+const begin = async (tx: Db, row: Pick<Row, "game">, players: Duelist[]) => {
   const parts = players.map((p) => (p.deck ? partsOf(row.game, p.deck.zones) : { main: [], extra: [] }));
   const chooser: Seat | null = isSolo(players) ? 0 : players[0].lost ? 0 : players[1].lost ? 1 : null;
-  return startDuel(boardOf(row), [parts[0], parts[1]], chooser, Date.now());
+  const state = startDuel(boardOf(row), [parts[0], parts[1]], chooser, Date.now());
+  return { status: "playing" as const, state, replay: await startReplay(tx, row.game, players, state) };
 };
 
 /** Opens a table with your deck: to test alone, against a second deck if you like, or to wait for a friend. */
@@ -74,7 +78,7 @@ export async function createDuel(db: Db, me: DuelViewer, input: { deck: number; 
     const second = input.against === null ? null : await readDeck(db, me.id, input.against);
     if (second && second.game !== game) throw new UserError("Both decks have to be for the same game.");
     const players: Duelist[] = [player, { ...player, name: second ? "Opponent" : "Nobody", deck: second?.deck ?? null }];
-    await db.insert(duel).values({ token, hostId: me.id, game, players, status: "playing", state: begin({ game }, players) });
+    await db.transaction(async (tx) => { await tx.insert(duel).values({ token, hostId: me.id, game, players, ...await begin(tx, { game }, players) }); });
     return token;
   }
   boardOf({ game });
@@ -143,7 +147,7 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
       if (action.ready && !(deck && partsOf(row.game, deck.zones).main.length)) throw new UserError("Choose a deck first.");
       const players = withMine({ ready: action.ready });
       const start = players.length === 2 && players.every((p) => p.ready);
-      await save({ players, ...(start && { status: "playing", state: begin(row, players) }) });
+      await save({ players, ...(start && await begin(tx, row, players)) });
       return;
     }
     case "move": {
@@ -154,19 +158,22 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
       if (move.do === "token" && !await tx.$count(card, and(eq(card.id, move.id), isToken(row.game)))) throw new UserError("That isn't a token.");
       const state = playDuel(row.state, boardOf(row), action.as, move);
       const ended = row.state.winner === null && state.winner !== null;
+      if (row.replay && row.state.winner === null) await addStep(tx, row.replay, row.state, state);
+      if (ended) await endReplay(tx, row.replay, state);
       await save({
-        state, ...(ended && { status: "over", players: row.players.map((p, seat) => ({ ...p, ready: false, wins: p.wins + Number(seat === state.winner), lost: seat !== state.winner })) }),
+        state, ...(ended && { status: "over", replay: state.turn ? row.replay : null, players: row.players.map((p, seat) => ({ ...p, ready: false, wins: p.wins + Number(seat === state.winner), lost: seat !== state.winner })) }),
       });
       return;
     }
     case "again":
       playersOnly();
-      if (isSolo(row.players)) { await save({ status: "playing", state: begin(row, row.players) }); return; }
+      if (isSolo(row.players)) { await endReplay(tx, row.replay, row.state); await save(await begin(tx, row, row.players)); return; }
       if (row.status !== "over") throw new UserError("Finish this game first.");
-      await save({ status: "waiting", state: null });
+      await save({ status: "waiting", state: null, replay: null });
       return;
     case "close":
       playersOnly();
+      await endReplay(tx, row.replay, row.state);
       await tx.delete(duel).where(eq(duel.token, token));
   }
 });
@@ -199,6 +206,8 @@ export async function roomView(db: Db, row: Row, me: DuelViewer, online: boolean
     isHost: row.hostId === me.id, solo: isSolo(row.players), formats: formatsOf(row.players),
     players: row.players.map((p, seat) => ({ name: p.name, wins: p.wins, ready: p.ready, hasDeck: p.deck !== null, online: online[seat] ?? false })),
     deck: row.status === "waiting" ? mine?.deck ?? null : null,
+    /** Once a game is over, its players can watch it again. */
+    replay: row.status === "over" && mine ? row.replay : null,
     table: row.status !== "waiting" && row.state ? duelView(row.state, seats, after) : null,
   };
 }
@@ -207,10 +216,10 @@ export type RoomView = Awaited<ReturnType<typeof roomView>>;
 export interface DuelUpdate { view: RoomView; cards: Cards }
 
 /** Every card the browser needs to show this. */
-export const cardsIn = ({ table, deck }: RoomView) => [
+export const cardsIn = ({ table, deck }: { table: TableView | Step | null; deck?: RoomView["deck"] }) => [
   ...Object.values(deck?.zones ?? {}).flat(),
-  ...Object.values(table?.zones ?? {}).flatMap((zone) => zone.cards.flatMap((c) => c.id ?? [])),
-  ...table?.log.flatMap((entry) => entry.ids ?? []) ?? [], ...table?.shown?.ids ?? [],
+  ...Object.values(table?.zones ?? {}).flatMap((zone) => zone?.cards.flatMap((c) => c.id ?? []) ?? []),
+  ...table?.log?.flatMap((entry) => entry.ids ?? []) ?? [], ...table?.shown?.ids ?? [],
 ];
 
 const plays = (userId: string) => sql`${duel.players} @> ${JSON.stringify([{ id: userId }])}::jsonb`;

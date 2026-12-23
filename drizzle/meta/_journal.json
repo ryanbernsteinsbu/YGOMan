@@ -50,6 +50,13 @@
       "when": 1798023116409,
       "tag": "0006_duels",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798051832761,
+      "tag": "0007_replays",
+      "breakpoints": true
     }
   ]
 }

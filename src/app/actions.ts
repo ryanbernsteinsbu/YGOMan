@@ -17,6 +17,7 @@ import { type FilterParams, toFilter } from "@/core/filter-params";
 import { warmImages } from "@/core/images";
 import * as lists from "@/core/lists";
 import * as loans from "@/core/loans";
+import { saveReplay as keepReplay } from "@/core/replays";
 import { db } from "@/db";
 
 const Id = z.number().int().positive().max(2 ** 31 - 1);
@@ -133,5 +134,7 @@ export const createDuel = async (input: z.infer<typeof NewDuel>) => run(NewDuel,
     return token;
   });
 export const closeDuel = async (token: string) => run(z.string().max(50), token, (me, v) => actInDuel(db, { id: me, name: "" }, v, { type: "close" }));
+const SaveReplay = z.object({ token: z.string().max(50), keep: z.boolean() });
+export const saveReplay = async (token: string, keep: boolean) => run(SaveReplay, { token, keep }, (me, v) => keepReplay(db, me, v.token, v.keep));
 export const saveDraftedDeck = async (token: string) =>
   run(z.string().max(50), token, async (me, v) => saveDrafted(db, { ...await draftViewer(), userId: me }, v));

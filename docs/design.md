@@ -120,7 +120,10 @@ Notes:
 - Declared effects, attacks, shuffles, draws, Thinking and OK are lines in the log with an `effect`. Browsers play the animation and sound once when the line arrives, so nothing has to be switched off again.
 - Sounds are made in the browser (`use-sounds.ts`), except the one for drawing (`public/sounds/draw.mp3`). A button turns them off.
 - A duel keeps its own copy of each deck. Before each game you can swap side deck cards one for one, so no part of the deck changes size. Dice decide who chooses who starts the first game (the server rolls, and browsers show it), and after that the loser chooses.
-- Not built: timers, replays, undo, guests without an account, and Speed or Rush Duel boards.
+- Every game is recorded: the table at the start, then one row per move with what it changed (`replay` and `replay_step`, `src/core/replay-rules.ts`). Old replays keep working when the rules code changes, because nothing is played again.
+- A replay opens once the game is over or was left, so nobody can use it to look into a hand. It shows both hands and face-down cards, but not what is left in the decks and extra decks.
+- Anyone with the link can watch a replay, without an account. The History tab lists your own. Finished games are deleted after 7 days unless one of their players saved them. Old ones are cleared out whenever a game ends.
+- Not built: timers, undo, guests without an account, and Speed or Rush Duel boards.
 
 ## Realize
 

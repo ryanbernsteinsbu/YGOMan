@@ -1,0 +1,66 @@
+import { randomBytes } from "node:crypto";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import type { Db } from "@/db";
+import { replay, replayStep } from "@/db/schema";
+import type { DuelState } from "./duel-rules";
+import type { Duelist } from "./duels";
+import { UserError } from "./errors";
+import { replayView, stepBetween } from "./replay-rules";
+
+export interface ReplayPlayer { id: string; name: string; deck: string | null }
+
+/** How long a finished game stays that nobody saved. */
+export const KEEP_DAYS = 7;
+const saved = sql`cardinality(${replay.savedBy}) > 0`;
+const recent = sql`${replay.endedAt} > now() - make_interval(days => ${KEEP_DAYS})`;
+/** Only finished games: before that, a replay would show the opponent's hand. */
+const watchable = and(isNotNull(replay.endedAt), sql`(${saved} or ${recent})`);
+
+export async function startReplay(tx: Db, game: string, players: Duelist[], state: DuelState) {
+  const token = randomBytes(12).toString("base64url");
+  await tx.insert(replay).values({
+    token, game, formats: players.flatMap((p) => p.deck?.format ?? []), players: players.map(({ id, name, deck }) => ({ id, name, deck: deck?.name ?? null })), first: replayView(state, 0),
+  });
+  return token;
+}
+
+export async function addStep(tx: Db, token: string, before: DuelState, after: DuelState) {
+  const step = stepBetween(before, after);
+  if (step) await tx.insert(replayStep).values({ replay: token, step });
+}
+
+/** Closes the recording of a game that is over or was left. Games without a first turn aren't worth keeping. Also clears out old ones. */
+export async function endReplay(tx: Db, token: string | null, state: DuelState | null) {
+  if (token && !state?.turn) await tx.delete(replay).where(eq(replay.token, token));
+  else if (token && state) await tx.update(replay).set({ winner: state.winner, turns: state.turn, endedAt: new Date() }).where(and(eq(replay.token, token), sql`${replay.endedAt} is null`));
+  await tx.delete(replay).where(and(isNotNull(replay.endedAt), sql`not ${saved}`, sql`not ${recent}`));
+}
+
+/** A finished game, for anyone with the link. */
+export async function getReplay(db: Db, token: string) {
+  const [row] = await db.select().from(replay).where(and(eq(replay.token, token), watchable));
+  if (!row) return null;
+  const steps = await db.select({ step: replayStep.step }).from(replayStep).where(eq(replayStep.replay, token)).orderBy(asc(replayStep.id));
+  return { ...row, steps: steps.map((s) => s.step) };
+}
+
+const played = (userId: string) => sql`${replay.players} @> ${JSON.stringify([{ id: userId }])}::jsonb`;
+
+/** Your finished games, newest first. Decks of the other player stay out of it. */
+export const listReplays = async (db: Db, userId: string) =>
+  (await db.select({ token: replay.token, players: replay.players, winner: replay.winner, turns: replay.turns, endedAt: replay.endedAt, savedBy: replay.savedBy })
+    .from(replay).where(and(played(userId), watchable)).orderBy(desc(replay.endedAt)).limit(100))
+    .map(({ players, savedBy, endedAt, ...r }) => ({
+      ...r, endedAt: endedAt!, solo: players[0].id === players[1]?.id, names: players.map((p) => p.name), seat: players.findIndex((p) => p.id === userId),
+      decks: players.filter((p) => p.id === userId).map((p) => p.deck), saved: savedBy.includes(userId), savedByOther: savedBy.some((id) => id !== userId),
+    }));
+
+/** Keeps a game for good, or lets it go again. It stays as long as one of its players keeps it. */
+export async function saveReplay(db: Db, userId: string, token: string, keep: boolean) {
+  const others = sql`array_remove(${replay.savedBy}, ${userId})`;
+  const done = await db.update(replay).set({ savedBy: keep ? sql`array_append(${others}, ${userId})` : others }).where(and(eq(replay.token, token), played(userId), watchable)).returning({ token: replay.token });
+  if (!done.length) throw new UserError("That replay isn't there any more.");
+}
+
+/** Old enough to be deleted, unless someone saved it. */
+export const isExpired = (endedAt: Date, now = Date.now()) => now - endedAt.getTime() > KEEP_DAYS * 86_400_000;

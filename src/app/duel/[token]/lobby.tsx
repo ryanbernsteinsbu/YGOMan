@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, Link as LinkIcon, LogIn, LogOut, UserPlus, X } from "lucide-react";
+import { Check, LogIn, LogOut, UserPlus, X } from "lucide-react";
 import { useState } from "react";
 import { CardImage } from "@/components/card-image";
-import { saveListText } from "@/components/list-text";
+import { CopyLink } from "@/components/copy-link";
 import type { Cards } from "@/core/deck-rules";
 import type { RoomView } from "@/core/duels";
 import type { DeckSettings } from "@/games/types";
@@ -12,7 +12,6 @@ import type { Act } from "./use-duel";
 
 /** Before each game: choose a deck, swap side deck cards, and say you're ready. */
 export function Lobby({ view, cards, game, friends, decks, act }: { view: RoomView; cards: Cards; game: DeckSettings; friends: Option<string>[]; decks: Option[]; act: Act }) {
-  const [copied, setCopied] = useState(false);
   const mine = view.players[view.seats[0]];
   const full = view.players.length > 1;
   const free = friends.filter((f) => !view.invited.some((i) => i.id === f.id));
@@ -36,7 +35,7 @@ export function Lobby({ view, cards, game, friends, decks, act }: { view: RoomVi
         {!full && mine && (
           <section className="panel grid gap-3 p-4">
             <h2 className="font-semibold">Invite someone</h2>
-            <button className="btn justify-self-start" onClick={async () => { await saveListText(window.location.href, "", null); setCopied(true); }}>{copied ? <Check /> : <LinkIcon />}{copied ? "Link copied" : "Copy link"}</button>
+            <CopyLink path="" />
             <p className="text-sm text-muted">Anyone with the link can join, or watch once it&apos;s full. Without an account they are asked to sign up first.</p>
             {free.length > 0 && <div className="flex flex-wrap gap-2">{free.map((f) => <button key={f.id} className="btn" onClick={() => act({ type: "invite", userId: f.id })}><UserPlus />Invite {f.name}</button>)}</div>}
           </section>

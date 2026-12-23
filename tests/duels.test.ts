@@ -5,8 +5,10 @@ import { saveCatalog } from "@/core/catalog";
 import { createDeck } from "@/core/decks";
 import { actInDuel, createDuel, type DuelAction, type DuelViewer, getDuel, listDuelInvites, listDuels, listTokens, pollDuel, type RoomView } from "@/core/duels";
 import { acceptFriend, getFriendCode, listFriends, requestFriend } from "@/core/friends";
+import { framesOf, replayView } from "@/core/replay-rules";
+import { getReplay, listReplays, saveReplay } from "@/core/replays";
 import { db } from "@/db";
-import { card, user } from "@/db/schema";
+import { card, replay, user } from "@/db/schema";
 import { getGame } from "@/games";
 import { buildCatalog, type YgoproCard } from "@/games/ygo/catalog";
 
@@ -108,4 +110,54 @@ test("browsers are only told what changed, and see who is there", async () => {
   await act(bob, table, { type: "leave" });
   expect((await getDuel(db, table))!.players).toHaveLength(1);
   expect((await listTokens(db, "ygo")).map((t) => t.id)).toContain(token);
+});
+
+test("a finished game can be watched again, step by step, until a week later unless someone saved it", async () => {
+  const table = await createDuel(db, ann, { deck: annDeck, solo: false, against: null, friend: null });
+  await act(bob, table, { type: "join" });
+  await act(bob, table, { type: "deck", deck: bobDeck });
+  for (const who of [ann, bob]) await act(who, table, { type: "ready", ready: true });
+  const { state, replay: token } = (await getDuel(db, table))!;
+  const seat = state!.chooser;
+  const who = [ann, bob][seat];
+  const move = (m: Extract<DuelAction, { type: "move" }>["move"]) => act(who, table, { type: "move", as: seat, move: m });
+  await move({ do: "first", first: true });
+  const hand = (await getDuel(db, table))!.state!.zones[`${seat}:hand`];
+  await move({ do: "play", uid: hand[0].uid, play: 0, to: `${seat}:m3` });
+  await move({ do: "look", n: null });
+  await move({ do: "unlook", shuffle: true });
+  await move({ do: "move", uids: [hand[0].uid], to: "grave" });
+  await move({ do: "say", text: "good game" });
+  expect(await getReplay(db, token!)).toBeNull(); // it would show the opponent's hand
+  expect((await view(table, ann)).replay).toBeNull();
+  await move({ do: "concede" });
+  expect((await view(table, bob)).replay).toBe(token);
+  expect((await view(table, eve)).replay).toBeNull();
+
+  const game = (await getReplay(db, token!))!;
+  const { frames, log } = framesOf(game.first, game.steps);
+  const end = (await getDuel(db, table))!.state!;
+  expect(frames.at(-1)!.table).toEqual(JSON.parse(JSON.stringify(replayView(end))));
+  expect(log.map((l) => l.text)).toEqual(end.log.map((l) => l.text));
+  expect(frames[2].table.zones[`${seat}:m3`].cards[0].id).toBe(hand[0].id);
+  expect(frames.at(-1)!.table.zones[`${seat}:m3`]).toBeUndefined();
+  expect(frames[1].table.zones["1:hand"].cards.every((c) => c.id !== null)).toBe(true);
+  // What is left in the decks never leaves the server, not even while someone looked through theirs.
+  for (const { table: t } of frames) for (const key of ["0:deck", "1:deck", "0:extra", "1:extra"]) expect(t.zones[key].cards).toEqual([]);
+
+  await act(ann, table, { type: "close" }); // the replay outlives the duel
+  expect((await listReplays(db, bob.id))[0]).toMatchObject({ token, names: ["Ann", "Bob"], decks: ["Bob's deck"], winner: seat ? 0 : 1, saved: false });
+  expect(await listReplays(db, eve.id)).toEqual([]);
+  await expect(saveReplay(db, eve.id, token!, true)).rejects.toThrow("isn't there");
+  await saveReplay(db, bob.id, token!, true);
+  await db.update(replay).set({ endedAt: new Date(Date.now() - 8 * 86_400_000) }).where(eq(replay.token, token!));
+  expect(await getReplay(db, token!)).not.toBeNull();
+  await saveReplay(db, bob.id, token!, false);
+  expect(await getReplay(db, token!)).toBeNull();
+  // Ending any other game clears it out. A game nobody started leaves no replay.
+  const solo = await createDuel(db, ann, { deck: annDeck, solo: true, against: null, friend: null });
+  const before = (await listReplays(db, ann.id)).length;
+  await act(ann, solo, { type: "again" });
+  expect(await listReplays(db, ann.id)).toHaveLength(before);
+  expect(await db.$count(replay, eq(replay.token, token!))).toBe(0);
 });

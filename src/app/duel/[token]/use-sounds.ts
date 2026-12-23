@@ -48,8 +48,8 @@ export const SOUNDS: Partial<Record<Effect["do"], (audio: Audio) => void>> = {
   ok: (a) => { tone(a, 0, 0.14, 659, 0.18); tone(a, 0.12, 0.3, 988, 0.18); },
 };
 
-/** Plays what the new lines of the log sound like. Lines from before the page opened stay silent. */
-export function useSounds(log: SeenEntry[], muted: boolean) {
+/** Plays what the new lines of the log sound like. Lines up to `since` and from before the page opened stay silent. */
+export function useSounds(log: SeenEntry[], muted: boolean, since: number) {
   const audio = useRef<AudioContext>(null);
   const drawing = useRef<AudioBuffer>(null);
   const last = useRef(log.at(-1)?.n ?? 0);
@@ -67,8 +67,8 @@ export function useSounds(log: SeenEntry[], muted: boolean) {
     return () => { for (const e of events) window.removeEventListener(e, wake, true); void audio.current?.close(); audio.current = null; };
   }, []);
   useEffect(() => {
-    const fresh = new Set(log.flatMap((entry) => (entry.n > last.current && entry.effect ? [entry.effect.do] : [])));
-    last.current = Math.max(last.current, log.at(-1)?.n ?? 0);
+    const fresh = new Set(log.flatMap((entry) => (entry.n > Math.max(last.current, since) && entry.effect ? [entry.effect.do] : [])));
+    last.current = log.at(-1)?.n ?? 0; // lower than before when a replay goes back
     if (!muted && audio.current?.state === "running") for (const sound of fresh) {
       SOUNDS[sound]?.(audio.current);
       if (sound !== "draw" || !drawing.current) continue;
@@ -76,5 +76,5 @@ export function useSounds(log: SeenEntry[], muted: boolean) {
       source.connect(new GainNode(audio.current, { gain: 0.35 })).connect(audio.current.destination);
       source.start(0, DRAW_SILENCE);
     }
-  }, [log, muted]);
+  }, [log, muted, since]);
 }

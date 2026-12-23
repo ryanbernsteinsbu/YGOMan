@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowBigDown, ArrowBigUp, ArrowDownToLine, ArrowLeft, ArrowUpToLine, Ban, Coins, Crosshair, Dices, Eye, EyeOff, Flag, FolderOpen, Gem, Gift, Hand, HeartCrack, Hourglass, Layers, Layers2, Link2,
+  ArrowBigDown, ArrowBigUp, ArrowDownToLine, ArrowLeft, ArrowUpToLine, Ban, Clapperboard, Coins, Crosshair, Dices, Eye, EyeOff, Flag, FolderOpen, Gem, Gift, Hand, HeartCrack, Hourglass, Layers, Layers2, Link2,
   type LucideIcon, Move, Play, RotateCcw, Shield, Shuffle, Skull, SlidersHorizontal, Sparkles, SquareArrowDown, SquarePlus, StepForward, Sword, Swords, ThumbsUp, Trash2, Volume2, VolumeX, X, Zap,
 } from "lucide-react";
 import Link from "next/link";
@@ -33,12 +33,18 @@ const DOUBLE_MS = 500;
 
 const EMPTY = { count: 0, cards: [] as SeenCard[] };
 
-export function Table({ duel, table, board, tokens, status, act }: { duel: LiveDuel; table: TableView; board: DuelBoard; tokens: Option[]; status: string | null; act: Act }) {
+/** What a replay puts on the table: who sits at the bottom, from which line on things are shown happening, and its buttons. */
+interface Playback { seat: Seat; since: number; controls: ReactNode; actions: ReactNode }
+
+export function Table({ duel, table, board, tokens, status, act, playback }: {
+  duel: LiveDuel; table: TableView; board: DuelBoard; tokens: Option[]; status: string | null; act: Act; playback?: Playback;
+}) {
   const { view, cards, log } = duel;
   const { seats, solo } = view;
-  const [me, setMe] = useState<Seat>(solo && !table.alone ? table.active : seats[0] ?? 0);
+  const [me, setMe] = useState<Seat>(playback?.seat ?? (solo && !table.alone ? table.active : seats[0] ?? 0));
   const them = other(me);
   const plays = seats.length > 0;
+  const first = seats[0] ?? 0;
   const over = table.winner !== null;
   const [looked, setLooked] = useState<number | null>(null);
   const [pop, setPop] = useState<Pop | null>(null);
@@ -52,13 +58,14 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
   const [shuffleAfter, setShuffleAfter] = useState(true);
   const newest = log.at(-1)?.n ?? 0;
   /** Lines up to this one have been seen, so they aren't shown again as if they were happening now. */
-  const [since, setSince] = useState(newest);
-  useSounds(log, muted);
+  const [seen, setSeen] = useState(newest);
+  const since = playback?.since ?? seen;
+  useSounds(log, muted, since);
 
   const zone = (key: string) => table.zones[key] ?? EMPTY;
   /** The dice for who goes first have landed, or there are none to see. */
   const [rolled, setRolled] = useState(!table.rolls || table.turn > 0);
-  const sit = (seat: Seat) => { setMe(seat); setSince(newest); };
+  const sit = (seat: Seat) => { setMe(seat); setSeen(newest); };
   const send = (move: DuelMove, as: Seat = me) => act({ type: "move", as, move });
   const look = (id: number | null) => { if (id !== null) setLooked(id); };
   const popup = (at: DOMRect, title: string, node: ReactNode) => setPop((old) => ({ n: (old?.n ?? 0) + 1, at, title, node }));
@@ -301,7 +308,7 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
   const names: [string, string] = [view.players[0].name, view.players[1]?.name ?? "Opponent"];
   const ready = plays && !over && table.turn > 0;
   const turnSeat = seats.includes(table.active) ? table.active : null;
-  const player = (seat: Seat) => (table.alone && seat !== seats[0] ? null : (
+  const player = (seat: Seat) => (table.alone && seat !== first ? null : (
     <PlayerBox
       key={seat} name={names[seat]} wins={view.players[seat]?.wins ?? 0} online={solo || (view.players[seat]?.online ?? false)} life={table.life[seat]} lifeName={board.lifeName}
       active={table.turn > 0 && table.active === seat} thinking={table.thinking[seat]} ok={okOf(seat)} canChange={ready} onLife={(by) => void send({ do: "life", seat, by })}
@@ -321,11 +328,11 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
     >
       <h1 className="sr-only">Duel</h1>
       <aside className="flex min-h-0 flex-col gap-2 max-lg:order-1" aria-label="Card">
-        <div className="flex items-center justify-between"><Link className="btn min-h-9!" href="/duel"><ArrowLeft />Duels</Link>
+        <div className="flex items-center justify-between"><Link className="btn min-h-9!" href={playback ? "/duel?tab=history" : "/duel"}><ArrowLeft />{playback ? "History" : "Duels"}</Link>
           <p className="flex items-center gap-1 text-sm tabular-nums lg:hidden">{!table.alone && <><Signal thinking={table.thinking[them]} ok={okOf(them)} />{names[them]} <b>{table.life[them]}</b> · </>}<Signal thinking={table.thinking[me]} ok={okOf(me)} />{names[me]} <b>{table.life[me]}</b></p>
           <span className="flex gap-1"><button className="btn px-2.5!" title={muted ? "Turn sounds on" : "Turn sounds off"} aria-label="Sounds" aria-pressed={!muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button><ThemeButton /></span></div>
         <div className="panel min-h-0 flex-1 overflow-y-auto p-2.5 text-sm max-lg:hidden">
-          {facts ? <><CardImage cardId={facts.id} size="full" className="mx-auto mb-2 w-full max-w-52" /><CardFacts card={facts} format={null} /></> : <p className="text-muted">Point at a card to read it. Click it to play or move it, or drag it where it should go.</p>}
+          {facts ? <><CardImage cardId={facts.id} size="full" className="mx-auto mb-2 w-full max-w-52" /><CardFacts card={facts} format={null} /></> : <p className="text-muted">Point at a card to read it.{plays && " Click it to play or move it, or drag it where it should go."}</p>}
         </div>
       </aside>
 
@@ -333,7 +340,7 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
         {effects.map(({ entry, effect: { at } }) => readKey(at).pile === "hand" && <Declared key={entry.n} kind="effect" card={entry.ids?.[0]} className={`absolute inset-x-0 h-[calc(var(--h)*1.1)] ${readKey(at).seat === me ? "bottom-[calc(var(--h)*0.25)]" : "top-[calc(var(--h)*0.3)]"}`} />)}
         {!table.alone && hand(them)}
         <div className="relative grid grid-cols-[repeat(7,var(--w))] grid-rows-[repeat(5,var(--h))]">
-          {([them, me] as const).flatMap((seat) => (table.alone && seat !== seats[0] ? [] : (["deck", "extra", "grave", "banished"] as const).map((pile) => pileCell(seat, pile))))}
+          {([them, me] as const).flatMap((seat) => (table.alone && seat !== first ? [] : (["deck", "extra", "grave", "banished"] as const).map((pile) => pileCell(seat, pile))))}
           {slotKeys(board, me, true).map(({ key, slot }) => slotCell(key, slot.name))}
           {effects.map(({ entry, effect }) => (effect.do === "attack" ? <Strike key={entry.n} n={entry.n} board={board} from={locate(effect.at)} to={effect.to ? locate(effect.to) : { col: (board.columns - 1) / 2, row: entry.by === me ? -0.4 : board.rows - 0.6 }} />
             : effect.do === "shuffle" ? <Riffle key={entry.n} at={locate(effect.at)} />
@@ -349,13 +356,13 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
           {over && (
             <div className="absolute inset-0 z-20 m-auto grid h-fit w-fit gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
               <p className="text-xl font-semibold">{names[table.winner!]} wins</p>
-              {plays && <div className="flex justify-center gap-2"><button className="btn-main" onClick={() => act({ type: "again" })}><RotateCcw />{solo ? "Start again" : "Next game"}</button><Link className="btn" href="/duel">Leave</Link></div>}
+              {plays && <div className="flex justify-center gap-2"><button className="btn-main" onClick={() => act({ type: "again" })}><RotateCcw />{solo ? "Start again" : "Next game"}</button>{view.replay && <Link className="btn" href={`/replay/${view.replay}`}><Clapperboard />Replay</Link>}<Link className="btn" href="/duel">Leave</Link></div>}
             </div>
           )}
         </div>
 
         <div className="flex min-h-10 w-full flex-wrap items-center justify-center gap-1">
-          {picking ? (
+          {playback ? playback.controls : picking ? (
             <div role="status" className="flex flex-wrap items-center justify-center gap-2 rounded-lg bg-accent/15 px-3 py-1 text-sm"><b>{picking.prompt}</b>
               <button className="btn min-h-8!" onClick={() => setPicking(null)}><X />Cancel</button>
             </div>
@@ -390,7 +397,8 @@ export function Table({ duel, table, board, tokens, status, act }: { duel: LiveD
               : <button className={tool} onClick={() => window.confirm("Give up this game?") && send({ do: "concede" })}><Flag />Give up</button>}
           </div>
         )}
-        {!plays && <p className="text-sm text-muted">You&apos;re watching. Hands and face-down cards stay hidden.</p>}
+        {playback?.actions}
+        {!plays && !playback && <p className="text-sm text-muted">You&apos;re watching. Hands and face-down cards stay hidden.</p>}
         <Log log={rolled ? log : [] /* it would give the numbers away */} names={names} cards={cards} canTalk={plays} onLook={look} onSay={(text) => void send({ do: "say", text })} />
       </aside>
 
