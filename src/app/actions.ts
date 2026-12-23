@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/core/auth";
 import * as collection from "@/core/collection";
@@ -91,8 +92,8 @@ export const resetFriendCode = async () => run(z.undefined(), undefined, (me) =>
 
 const DeckIds = z.array(Id).max(3000);
 const Kind = z.enum(["deck", "cube", "drafted"]);
-export const createDeck = async (game: string, kind: DeckKind = "deck") =>
-  run(z.object({ game: z.string(), kind: Kind }), { game, kind }, (me, v) => decks.createDeck(db, me, v.game, v.kind === "cube" ? "New cube" : "New deck", v.kind));
+export const createDeck = async (game: string, kind: Exclude<DeckKind, "drafted"> = "deck") =>
+  run(z.object({ game: z.string(), kind: Kind.exclude(["drafted"]) }), { game, kind }, (me, v) => decks.startDeck(db, me, v.game, v.kind));
 export const copyDeck = async (id: number) => run(Id, id, (me, v) => decks.copyDeck(db, me, v));
 export const importDeck = async (text: string, kind: DeckKind = "deck") =>
   run(z.object({ text: ListText, kind: Kind }), { text, kind }, async (me, { text: v, kind }) => {
@@ -120,7 +121,7 @@ export const moveLoan = async (id: number, step: loans.LoanStep) =>
 export const createDraft = async (cubeId: number) => run(Id, cubeId, async (me, v) => {
     const token = await openDraft(db, me, v);
     const cube = await decks.getDeck(db, me, v);
-    if (cube) void warmImages(db, allIds(cube.doc)).catch(console.error); // nobody waits for this
+    if (cube) after(() => warmImages(db, allIds(cube.doc)).catch(console.error)); // nobody waits for this
     return token;
   });
 export const saveDraftedDeck = async (token: string) =>

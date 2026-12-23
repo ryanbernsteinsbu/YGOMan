@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, not, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db } from "@/db";
@@ -66,11 +66,24 @@ export const DeckInput = z.object({
 const readableBy = (db: Db, viewerId: string) =>
   or(eq(deck.userId, viewerId), and(eq(deck.shared, true), inArray(deck.userId, friendIds(db, viewerId))));
 
+const NEW_NAMES = { deck: "New deck", cube: "New cube" };
+/** A new deck or cube nobody did anything with yet. No list shows these. */
+const untouched = and(
+  inArray(deck.name, Object.values(NEW_NAMES)), ne(deck.kind, "drafted"), eq(deck.notes, ""),
+  sql`not jsonb_path_exists(${deck.doc}, '$.zones.*[*]')`,
+)!;
+
+/** Opens an empty deck: the one they left untouched last time, or else a new one. */
+export async function startDeck(db: Db, userId: string, gameId: string, kind: keyof typeof NEW_NAMES) {
+  const [blank] = await db.select({ id: deck.id }).from(deck).where(and(eq(deck.userId, userId), eq(deck.game, gameId), eq(deck.kind, kind), untouched)).limit(1);
+  return blank?.id ?? createDeck(db, userId, gameId, NEW_NAMES[kind], kind);
+}
+
 export const listDecks = (db: Db, viewerId: string) =>
   db.select({
     id: deck.id, kind: deck.kind, name: deck.name, game: deck.game, doc: deck.doc, shared: deck.shared, updatedAt: deck.updatedAt,
     userId: deck.userId, userName: user.name,
-  }).from(deck).innerJoin(user, eq(user.id, deck.userId)).where(readableBy(db, viewerId)).orderBy(desc(deck.updatedAt), asc(deck.id));
+  }).from(deck).innerJoin(user, eq(user.id, deck.userId)).where(and(readableBy(db, viewerId), not(untouched))).orderBy(desc(deck.updatedAt), asc(deck.id));
 
 export async function getDeck(db: Db, viewerId: string, id: number) {
   const [row] = await db.select({ deck, userName: user.name }).from(deck).innerJoin(user, eq(user.id, deck.userId))

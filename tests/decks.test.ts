@@ -5,7 +5,7 @@ import { searchCards } from "@/core/cards";
 import { saveCatalog } from "@/core/catalog";
 import { listTagCombos, searchDeckCards } from "@/core/deck-search";
 import {
-  cardsForFormat, copySharedDeck, createDeck, deleteDeck, getDeck, getSharedDeck, isCardShared, listDecks, readDeckList, saveDeck, shareDeck, writeDeckList,
+  cardsForFormat, copySharedDeck, createDeck, deleteDeck, getDeck, getSharedDeck, isCardShared, listDecks, readDeckList, saveDeck, shareDeck, startDeck, writeDeckList,
 } from "@/core/decks";
 import { acceptFriend, getFriendCode, listFriends, requestFriend } from "@/core/friends";
 import { readList } from "@/core/lists";
@@ -159,4 +159,24 @@ test("a share link holds its own copy of the deck", async () => {
   await expect(shareDeck(db, ann, "ygo", "deck", { name: "x", doc: { ...doc, zones: { main: [2 ** 30] } } })).rejects.toThrow("don't exist");
   expect(await isCardShared(db, id["101"])).toBe(true);
   expect(await isCardShared(db, id["105"])).toBe(false);
+});
+
+test("a new deck stays out of the lists until something is done with it", async () => {
+  const cat = "new-deck-test";
+  await db.insert(user).values({ id: cat, name: "Dee", email: "dee@test" });
+  const mine = async () => (await listDecks(db, cat)).map((d) => d.id);
+  const before = await mine();
+  const id101 = id["101"];
+  const blankId = await startDeck(db, cat, "ygo", "deck");
+  const cube = await startDeck(db, cat, "ygo", "cube");
+  expect(cube).not.toBe(blankId);
+  expect(await mine()).toEqual(before);
+  expect(await startDeck(db, cat, "ygo", "deck")).toBe(blankId); // the same blank one again
+  const blank = (await getDeck(db, cat, blankId))!;
+  await saveDeck(db, cat, blankId, blank.version, { name: "Mine", notes: "", shared: false, doc: blank.doc });
+  expect(await mine()).toEqual([blankId, ...before]);
+  expect(await startDeck(db, cat, "ygo", "deck")).not.toBe(blankId);
+  const c = (await getDeck(db, cat, cube))!;
+  await saveDeck(db, cat, cube, c.version, { name: c.name, notes: "", shared: false, doc: { ...c.doc, zones: { ...c.doc.zones, main: [id101] } } });
+  expect(await mine()).toEqual([cube, blankId, ...before]);
 });
