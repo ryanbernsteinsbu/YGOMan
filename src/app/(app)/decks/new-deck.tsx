@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { createDeck, importDeck } from "@/app/actions";
@@ -16,7 +17,7 @@ export function NewDeck({ games, kind = "deck" }: { games: { id: string; name: s
       <div className="flex flex-wrap gap-2">
         {games.map((g) => (
           <button key={g.id} className="btn-main" disabled={pending} onClick={() => run(() => createDeck(g.id, kind), (id) => router.push(`/${kind}s/${id}`))}>
-            New {games.length > 1 ? `${g.name} ${kind}` : kind}
+            <Plus />New {games.length > 1 ? `${g.name} ${kind}` : kind}
           </button>
         ))}
       </div>

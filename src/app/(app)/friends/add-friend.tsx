@@ -1,5 +1,6 @@
 "use client";
 
+import { UserPlus } from "lucide-react";
 import { useState } from "react";
 import { requestFriend } from "@/app/actions";
 import { useAction } from "@/components/use-action";
@@ -13,7 +14,7 @@ export function AddFriend() {
       <label className="label">Their code
         <input className="field font-mono uppercase" required placeholder="XXXX-XXXX" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
       </label>
-      <button className="btn-main justify-self-start" disabled={pending}>Send request</button>
+      <button className="btn-main justify-self-start" disabled={pending}><UserPlus />Send request</button>
       <p role="status" className="text-sm">{sent && "Sent."}</p>
       {error && <p role="alert" className="error">{error}</p>}
     </form>

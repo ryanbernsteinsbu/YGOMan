@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { addCopies, deleteCopies } from "@/app/actions";
 import { CardSearch, PrintingName } from "@/components/card-search";
@@ -42,7 +43,7 @@ export function AddCards({ locations }: { locations: LocationOption[] }) {
             {added.map((a) => (
               <li key={a.copyIds[0]} className="flex items-center justify-between gap-4 p-3">
                 <span className="min-w-0"><span className="block font-medium">{a.copyIds.length} × {a.name}</span><span className="text-sm text-muted"><PrintingName {...a} /></span></span>
-                <button className="btn" disabled={undo.pending} onClick={() => undo.run(() => deleteCopies(a.copyIds), () => setAdded((list) => list.filter((x) => x !== a)))}>Undo</button>
+                <button className="btn" disabled={undo.pending} onClick={() => undo.run(() => deleteCopies(a.copyIds), () => setAdded((list) => list.filter((x) => x !== a)))}><Undo2 />Undo</button>
               </li>
             ))}
           </ul>
@@ -102,7 +103,7 @@ function AddForm({ card, printingId, locationId, condition, onAdded }: {
         <label className="label">Copies
           <input type="number" className="field w-20" min={1} max={100} required value={quantity || ""} onChange={(e) => setQuantity(e.target.valueAsNumber || 0)} />
         </label>
-        <button className="btn-main" autoFocus disabled={pending}>Add to collection</button>
+        <button className="btn-main" autoFocus disabled={pending}><Plus />Add to collection</button>
       </div>
       {error && <p role="alert" className="error">{error}</p>}
     </form>

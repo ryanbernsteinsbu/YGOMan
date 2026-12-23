@@ -1,5 +1,6 @@
 "use client";
 
+import { Handshake, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { deleteCopies, requestLoan, updateCopies } from "@/app/actions";
 import { type LocationOption, LocationSelect } from "@/components/location-select";
@@ -74,7 +75,7 @@ export function ManageEntry({ row, me, locations, onDone }: {
       )}
       {error && <p role="alert" className="error">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button className="btn-main" disabled={pending}>{mine || here ? `Save ${cards}` : `Ask ${row.ownerName} for ${cards}`}</button>
+        <button className="btn-main" disabled={pending}>{mine || here ? <Save /> : <Handshake />}{mine || here ? `Save ${cards}` : `Ask ${row.ownerName} for ${cards}`}</button>
         {mine && here && row.free > 0 && (
           <button
             type="button"
@@ -82,7 +83,7 @@ export function ManageEntry({ row, me, locations, onDone }: {
             disabled={pending || !quantity || quantity > row.free}
             onClick={() => window.confirm(`Remove ${cards} (${row.name}) from your collection?`) && run(() => deleteCopies(ids), onDone)}
           >
-            Remove {cards}
+            <Trash2 />Remove {cards}
           </button>
         )}
       </div>

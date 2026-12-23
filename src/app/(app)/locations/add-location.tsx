@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { addLocation } from "@/app/actions";
 import { type LocationOption, LocationSelect } from "@/components/location-select";
@@ -15,7 +16,7 @@ export function AddLocation({ locations }: { locations: LocationOption[] }) {
         <input className="field" required maxLength={60} placeholder="Blue binder" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       {locations.length > 0 && <LocationSelect label="Inside" none="Nothing, it's on its own" locations={locations} value={parentId} onChange={setParentId} />}
-      <button className="btn-main" disabled={pending}>Add location</button>
+      <button className="btn-main" disabled={pending}><Plus />Add location</button>
       {error && <p role="alert" className="error w-full">{error}</p>}
     </form>
   );

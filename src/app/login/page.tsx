@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { ThemeButton } from "@/components/theme-button";
 import { currentUser, hasDevLogin, hasGoogle } from "@/core/auth";
 import { SignIn } from "./sign-in";
 
@@ -13,7 +14,7 @@ export default async function Login({ searchParams }: PageProps<"/login">) {
   return (
     <main className="mx-auto grid min-h-dvh max-w-md content-center gap-6 px-5 py-10">
       <div>
-        <h1>Card collection</h1>
+        <div className="flex items-center justify-between"><h1>Card collection</h1><ThemeButton /></div>
         <p className="mt-2 text-muted">Keep track of your cards, where they are, and which ones your friends can lend you.</p>
       </div>
       <SignIn google={hasGoogle} dev={hasDevLogin} after={after} />

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { DeckBuilder } from "@/app/(app)/decks/[id]/deck-builder";
+import { ThemeButton } from "@/components/theme-button";
 import { currentUser } from "@/core/auth";
 import { allIds, settingsFor } from "@/core/deck-rules";
 import { getSharedDeck, loadDeckCards } from "@/core/decks";
@@ -27,7 +28,7 @@ export default async function SharedDeck({ params }: PageProps<"/share/[token]">
     <main className="px-4 py-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <Link className="font-semibold" href="/">Card collection</Link>
-        <ShareActions token={token} signedIn={Boolean(me)} cube={kind === "cube"} />
+        <div className="flex flex-wrap items-center gap-2"><ShareActions token={token} signedIn={Boolean(me)} cube={kind === "cube"} /><ThemeButton /></div>
       </div>
       <DeckBuilder
         deck={{ id: 0, version: 0, name, notes: "", shared: false, doc }}

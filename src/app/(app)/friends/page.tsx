@@ -1,3 +1,4 @@
+import { Check, Library, RefreshCw, UserMinus, X } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { acceptFriend, removeFriend, resetFriendCode } from "@/app/actions";
@@ -20,7 +21,7 @@ export default async function Friends() {
           <h2 className="font-semibold">Your friend code</h2>
           <p className="my-3 select-all font-mono text-3xl tracking-wider">{code.slice(0, 4)}-{code.slice(4)}</p>
           <p className="mb-4 text-sm text-muted">Friends enter this to ask you. They see your cards only after you accept.</p>
-          <ActionButton action={resetFriendCode} confirm="Get a new code? The old one stops working. Your friends stay your friends.">Get a new code</ActionButton>
+          <ActionButton action={resetFriendCode} confirm="Get a new code? The old one stops working. Your friends stay your friends."><RefreshCw />Get a new code</ActionButton>
         </section>
         <section className="panel p-5">
           <h2 className="mb-3 font-semibold">Add a friend</h2>
@@ -31,8 +32,8 @@ export default async function Friends() {
       {incoming.length > 0 && (
         <People title="Waiting for your answer" people={incoming} actions={(id) => (
           <>
-            <ActionButton className="btn-main" action={acceptFriend.bind(null, id)}>Accept</ActionButton>
-            <ActionButton action={removeFriend.bind(null, id)}>Decline</ActionButton>
+            <ActionButton className="btn-main" action={acceptFriend.bind(null, id)}><Check />Accept</ActionButton>
+            <ActionButton action={removeFriend.bind(null, id)}><X />Decline</ActionButton>
           </>
         )} />
       )}
@@ -40,14 +41,14 @@ export default async function Friends() {
         ? (
           <People title="Your friends" people={friends} actions={(id, name, userId) => (
             <>
-              <Link className="btn" href={`/collection?owner=${userId}`}>See cards</Link>
-              <ActionButton action={removeFriend.bind(null, id)} confirm={`Remove ${name}? You won't see each other's cards. Loans already agreed stay on record.`}>Remove</ActionButton>
+              <Link className="btn" href={`/collection?owner=${userId}`}><Library />See cards</Link>
+              <ActionButton action={removeFriend.bind(null, id)} confirm={`Remove ${name}? You won't see each other's cards. Loans already agreed stay on record.`}><UserMinus />Remove</ActionButton>
             </>
           )} />
         )
         : <p className="mt-8 text-muted">No friends added yet. Send someone your code, or enter theirs.</p>}
       {outgoing.length > 0 && (
-        <People title="Requests you've sent" people={outgoing} actions={(id) => <ActionButton action={removeFriend.bind(null, id)}>Withdraw</ActionButton>} />
+        <People title="Requests you've sent" people={outgoing} actions={(id) => <ActionButton action={removeFriend.bind(null, id)}><X />Withdraw</ActionButton>} />
       )}
     </>
   );

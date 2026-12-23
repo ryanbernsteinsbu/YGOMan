@@ -1,3 +1,4 @@
+import { Eye, EyeOff, Trash2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { deleteLocation, setLocationHidden } from "@/app/actions";
@@ -30,8 +31,8 @@ export default async function Locations() {
                 </span>
               </span>
               <span className="flex gap-2">
-                <ActionButton action={setLocationHidden.bind(null, l.id, !l.hidden)}>{l.hidden ? "Show to friends" : "Hide from friends"}</ActionButton>
-                <ActionButton action={deleteLocation.bind(null, l.id)} confirm={`Delete ${l.path}?`}>Delete</ActionButton>
+                <ActionButton action={setLocationHidden.bind(null, l.id, !l.hidden)}>{l.hidden ? <Eye /> : <EyeOff />}{l.hidden ? "Show to friends" : "Hide from friends"}</ActionButton>
+                <ActionButton action={deleteLocation.bind(null, l.id)} confirm={`Delete ${l.path}?`}><Trash2 />Delete</ActionButton>
               </span>
             </li>
           ))}

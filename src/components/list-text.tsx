@@ -1,5 +1,7 @@
 "use client";
 
+import { Import } from "lucide-react";
+
 export interface ListFormatInfo { game: string; id: string; name: string; extension: string | null }
 
 /** Downloads a list as a file, or copies it if its format has no file. */
@@ -38,7 +40,7 @@ export function ListInput({ text, onText, pending, submit, onRead }: {
       <label className="label">Or paste a YDKE link or the file&apos;s text
         <textarea className="field font-mono text-sm!" rows={3} required spellCheck={false} placeholder="ydke://…" value={text} onChange={(e) => onText(e.target.value)} />
       </label>
-      <button className="btn justify-self-start" disabled={pending}>{submit}</button>
+      <button className="btn justify-self-start" disabled={pending}><Import />{submit}</button>
     </form>
   );
 }

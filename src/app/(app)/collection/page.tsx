@@ -1,3 +1,4 @@
+import { Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Pages } from "@/components/pages";
@@ -29,7 +30,7 @@ export default async function Collection({ searchParams }: PageProps<"/collectio
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1>Collection</h1>
-        <Link className="btn-main" href="/add">Add cards</Link>
+        <Link className="btn-main" href="/add"><Plus />Add cards</Link>
       </div>
       <CollectionTable
         rows={rows}

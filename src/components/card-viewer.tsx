@@ -1,5 +1,6 @@
 "use client";
 
+import { X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardDetail } from "@/core/cards";
 import { CardImage } from "./card-image";
@@ -38,7 +39,7 @@ export function CardViewer({ cardId, onClose, children }: {
       <div className="grid gap-6 p-5 sm:grid-cols-[15rem_1fr] sm:p-6">
         <CardImage cardId={cardId} size="full" className="mx-auto w-40 self-start sm:w-full" />
         <div className="min-w-0">
-          <button className="btn float-right ml-3" onClick={() => dialog.current?.close()}>Close</button>
+          <button className="btn float-right ml-3" onClick={() => dialog.current?.close()}><X />Close</button>
           {card === null && <p className="text-muted">Loading…</p>}
           {card === "failed" && <p role="alert" className="error">This card didn&apos;t load. Close it and try again.</p>}
           {card && card !== "failed" && (

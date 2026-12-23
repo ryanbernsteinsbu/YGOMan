@@ -1,3 +1,5 @@
+import { Check, Handshake, Undo2, X } from "lucide-react";
+import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { moveLoan } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
@@ -15,6 +17,7 @@ export const metadata: Metadata = { title: "Loans" };
 const STEP_NAMES: Record<LoanStep, string> = {
   approve: "Approve", decline: "Decline", cancel: "Cancel", withdraw: "Take back approval", handOver: "I've handed it over", returned: "I've got it back",
 };
+const STEP_ICONS: Record<LoanStep, ReactNode> = { approve: <Check />, decline: <X />, cancel: <X />, withdraw: <Undo2 />, handOver: <Handshake />, returned: <Check /> };
 const STATUS_NAMES: Record<LoanStatus, string> = {
   requested: "Waiting for an answer", approved: "Approved, not handed over yet", active: "Lent out", returned: "Returned", declined: "Declined", cancelled: "Cancelled",
 };
@@ -58,7 +61,7 @@ export default async function Loans({ searchParams }: PageProps<"/loans">) {
                     </span>
                     <span className="flex flex-wrap gap-2">
                       {stepsFor(l.status, mine ? "owner" : "borrower").map((step, i) => (
-                        <ActionButton key={step} className={mine && i === 0 && step !== "withdraw" ? "btn-main" : "btn"} action={moveLoan.bind(null, l.id, step)}>{STEP_NAMES[step]}</ActionButton>
+                        <ActionButton key={step} className={mine && i === 0 && step !== "withdraw" ? "btn-main" : "btn"} action={moveLoan.bind(null, l.id, step)}>{STEP_ICONS[step]}{STEP_NAMES[step]}</ActionButton>
                       ))}
                     </span>
                   </li>

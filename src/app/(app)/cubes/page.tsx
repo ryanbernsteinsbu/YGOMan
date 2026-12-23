@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { deleteDeck } from "@/app/actions";
@@ -30,7 +31,7 @@ export default async function Cubes() {
             {c.userId !== me.id && `${c.userName} · `}{main.length} main, {extra.length} extra{c.userId === me.id && c.shared && " · Shared with friends"} · Changed <LocalTime time={c.updatedAt.toISOString()} />
           </span>
         </span>
-        {c.userId === me.id && <ActionButton action={deleteDeck.bind(null, c.id)} confirm={`Delete “${c.name}”? This can't be undone.`}>Delete</ActionButton>}
+        {c.userId === me.id && <ActionButton action={deleteDeck.bind(null, c.id)} confirm={`Delete “${c.name}”? This can't be undone.`}><Trash2 />Delete</ActionButton>}
       </li>
     );
   };

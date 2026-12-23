@@ -1,5 +1,6 @@
 "use client";
 
+import { LogIn } from "lucide-react";
 import { createAuthClient } from "better-auth/react";
 import { useState } from "react";
 
@@ -28,7 +29,7 @@ export function SignIn({ google, dev, after }: { google: boolean; dev: boolean; 
   return (
     <div className="grid gap-4">
       {google
-        ? <button className="btn-main min-h-12 text-base" disabled={pending} onClick={withGoogle}>Continue with Google</button>
+        ? <button className="btn-main min-h-12 text-base" disabled={pending} onClick={withGoogle}><LogIn />Continue with Google</button>
         : <p className="panel p-4 text-sm">Google sign-in isn&apos;t set up yet. The README explains how to add the keys.</p>}
       {error && <p role="alert" className="error">{error}</p>}
       {dev && (
@@ -36,7 +37,7 @@ export function SignIn({ google, dev, after }: { google: boolean; dev: boolean; 
           <label className="label">Test user, only while developing
             <input name="name" required className="field" placeholder="Any name" />
           </label>
-          <button className="btn" disabled={pending}>Sign in as test user</button>
+          <button className="btn" disabled={pending}><LogIn />Sign in as test user</button>
         </form>
       )}
     </div>

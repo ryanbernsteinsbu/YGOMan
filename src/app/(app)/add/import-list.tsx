@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { addMany, readList } from "@/app/actions";
 import { ListInput } from "@/components/list-text";
@@ -85,7 +86,7 @@ export function ImportList({ locationId, condition }: { locationId: number | nul
             disabled={pending || !total}
             onClick={() => run(() => addMany(ready), (ids) => { setRows(null); setText(""); setUnknown([]); setDone(`Added ${ids.length} ${ids.length === 1 ? "card" : "cards"} to your collection.`); })}
           >
-            Add {total} {total === 1 ? "card" : "cards"}
+            <Plus />Add {total} {total === 1 ? "card" : "cards"}
           </button>
         </>
       )}

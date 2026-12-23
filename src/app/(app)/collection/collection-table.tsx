@@ -1,5 +1,6 @@
 "use client";
 
+import { Copy, Download } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
 import { writeList } from "@/app/actions";
@@ -212,7 +213,7 @@ function Export({ formats, params, copyIds, none }: { formats: Format[]; params:
       {error && <span role="alert" className="error">{error}</span>}
       {formats.map((f) => (
         <button key={f.game + f.id} type="button" className="btn" disabled={pending || none} onClick={() => save(f)}>
-          {f.extension ? "Download" : "Copy"} {f.name}
+          {f.extension ? <Download /> : <Copy />}{f.extension ? "Download" : "Copy"} {f.name}
         </button>
       ))}
     </div>

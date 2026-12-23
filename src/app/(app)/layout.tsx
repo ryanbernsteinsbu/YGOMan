@@ -1,6 +1,7 @@
 import { Invites } from "@/components/invites";
 import { Nav } from "@/components/nav";
 import { SignOut } from "@/components/sign-out";
+import { ThemeButton } from "@/components/theme-button";
 import { requireUser } from "@/core/auth";
 import { listInvites } from "@/core/drafts";
 import { listFriends } from "@/core/friends";
@@ -16,7 +17,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-[90rem] flex-wrap group-has-data-wide/page:max-w-none items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
           <Nav badges={{ "/friends": incoming.length, "/loans": requests, "/cubes": invites.length }} />
-          <div className="flex items-center gap-3 text-sm"><span className="text-muted">{me.name}</span><SignOut /></div>
+          <div className="flex items-center gap-3 text-sm"><span className="text-muted">{me.name}</span><ThemeButton /><SignOut /></div>
         </div>
       </header>
       <main className="mx-auto max-w-[90rem] px-4 py-8 group-has-data-wide/page:max-w-none">{children}</main>

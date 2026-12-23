@@ -1,5 +1,6 @@
 "use client";
 
+import { LogOut } from "lucide-react";
 import { createAuthClient } from "better-auth/react";
 
 const client = createAuthClient();
@@ -11,5 +12,5 @@ async function signOut() {
 }
 
 export function SignOut() {
-  return <button className="btn" onClick={signOut}>Sign out</button>;
+  return <button className="btn" onClick={signOut}><LogOut />Sign out</button>;
 }
