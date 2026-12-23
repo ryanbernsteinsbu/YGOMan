@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { getCard, searchCards } from "@/core/cards";
@@ -10,9 +10,9 @@ import {
 } from "@/core/collection";
 import { acceptFriend, getFriendCode, listFriends, removeFriend, requestFriend, resetFriendCode } from "@/core/friends";
 import { addMany, readList, writeList } from "@/core/lists";
-import { listLoans, moveLoan, requestLoan } from "@/core/loans";
+import { listLoans, LOAN_SECTIONS, type LoanSection, moveLoan, requestLoan } from "@/core/loans";
 import { db } from "@/db";
-import { printing, user } from "@/db/schema";
+import { loan, printing, user } from "@/db/schema";
 import { type Catalog, defineGame } from "@/games/types";
 
 // A made-up game, nothing like Yu-Gi-Oh. If the core runs it unchanged, the core knows no game.
@@ -62,6 +62,8 @@ async function befriend(a: string, b: string) {
 }
 const give = (owner: string, quantity = 1, locationId: number | null = null) =>
   addCopies(db, owner, { printingId: shiny, finish: "Foil", condition: "Near Mint", locationId, quantity });
+const loansOf = async (who: string) =>
+  (await Promise.all(LOAN_SECTIONS.map((section) => listLoans(db, who, section)))).flatMap((s) => s.rows);
 const seenBy = async (viewer: string, ownerId: string) => (await listCollection(db, viewer, { owner: ownerId })).rows;
 
 test("search finds names without punctuation or accents, and codes", async () => {
@@ -168,8 +170,8 @@ test("a loan moves the card and brings it back to where it was", async () => {
   await requestLoan(db, bob, [id], "2027-01-31");
   await expect(requestLoan(db, bob, [id], null)).rejects.toThrow("Not all"); // already asked
   await requestLoan(db, cat, [id], null);
-  const [bobs] = await listLoans(db, bob);
-  const [cats] = await listLoans(db, cat);
+  const [bobs] = await loansOf(bob);
+  const [cats] = await loansOf(cat);
 
   await expect(moveLoan(db, bob, bobs.id, "approve")).rejects.toThrow("moved on"); // borrowers can't approve
   await expect(moveLoan(db, cat, bobs.id, "cancel")).rejects.toThrow("doesn't exist");
@@ -197,13 +199,13 @@ test("ending a friendship drops requests but keeps cards already lent on record"
   await befriend(ann, bob);
   const [lent, asked] = await give(ann, 2);
   await requestLoan(db, bob, [lent], null);
-  const [first] = await listLoans(db, ann);
+  const [first] = await loansOf(ann);
   await moveLoan(db, ann, first.id, "approve");
   await moveLoan(db, ann, first.id, "handOver");
   await requestLoan(db, bob, [asked], null);
   await removeFriend(db, ann, (await listFriends(db, ann)).friends[0].friendshipId);
   for (const who of [ann, bob]) {
-    expect((await listLoans(db, who)).map((l) => l.status).sort()).toEqual(["active", "cancelled"]);
+    expect((await loansOf(who)).map((l) => l.status).sort()).toEqual(["active", "cancelled"]);
   }
   await moveLoan(db, ann, first.id, "returned");
 });
@@ -214,7 +216,7 @@ test("a promised copy doesn't block borrowing or removing the free ones", async 
   await befriend(ann, cat);
   const [promised] = await give(ann, 3);
   await requestLoan(db, cat, [promised], null);
-  await moveLoan(db, ann, (await listLoans(db, cat))[0].id, "approve");
+  await moveLoan(db, ann, (await loansOf(cat))[0].id, "approve");
 
   const [forBob] = await seenBy(bob, ann);
   expect(forBob).toMatchObject({ count: 3, free: 2 });
@@ -231,7 +233,7 @@ test("a borrower's locations are only named to their own friends", async () => {
   await befriend(ann, cat);
   const [id] = await give(ann);
   await requestLoan(db, bob, [id], null);
-  const [{ id: loanId }] = await listLoans(db, bob);
+  const [{ id: loanId }] = await loansOf(bob);
   await moveLoan(db, ann, loanId, "approve");
   await moveLoan(db, ann, loanId, "handOver");
   const home = await addLocation(db, bob, "12 Elm Street", null);
@@ -284,4 +286,26 @@ test("reading a list finds cards by any of their ids and adds all or nothing", a
   const ids = await addMany(db, ann, [item, item]);
   expect(ids).toHaveLength(6);
   await expect(writeList(db, bob, { copyIds: ids }, "pebbles", "csv")).rejects.toThrow("None"); // not Bob's to see
+});
+
+test("a card that is still out stays listed, however long the history gets", async () => {
+  const [ann, bob] = await Promise.all(["Ann", "Bob"].map(person));
+  await befriend(ann, bob);
+  const [out, ...others] = await give(ann, 61);
+  await requestLoan(db, bob, [out], null);
+  const [{ id }] = await loansOf(bob);
+  await moveLoan(db, ann, id, "approve");
+  await moveLoan(db, ann, id, "handOver");
+  await requestLoan(db, bob, others, null);
+  const page = (who: string, section: LoanSection, n: number) => listLoans(db, who, section, n);
+
+  expect(await page(ann, "lending", 1)).toMatchObject({ total: 61, pages: 3, page: 1 });
+  expect((await page(ann, "lending", 3)).rows.at(-1)).toMatchObject({ id, status: "active" });
+  const seen = (await Promise.all([1, 2, 3].map((n) => page(bob, "borrowing", n)))).flatMap((p) => p.rows.map((r) => r.id));
+  expect(new Set(seen).size).toBe(61); // nothing twice, nothing skipped
+
+  await db.update(loan).set({ status: "declined" }).where(and(eq(loan.borrowerId, bob), ne(loan.id, id)));
+  expect(await page(ann, "lending", 3)).toMatchObject({ total: 1, page: 1, rows: [{ id }] }); // that page is gone
+  expect(await page(ann, "history", 1)).toMatchObject({ total: 60, pages: 3 });
+  expect(await page(ann, "borrowing", 1)).toMatchObject({ total: 0, page: 1, rows: [] });
 });

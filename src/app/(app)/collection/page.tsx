@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Pages } from "@/components/pages";
 import { requireUser } from "@/core/auth";
 import { listCollection, listLocations, listVisibleLocations, PAGE_SIZE } from "@/core/collection";
 import { type FilterParams, toFilter } from "@/core/filter-params";
@@ -22,9 +23,6 @@ export default async function Collection({ searchParams }: PageProps<"/collectio
     listVisibleLocations(db, me.id),
     listFriends(db, me.id),
   ]);
-  const page = filter.page ?? 1;
-  const pages = Math.ceil(entries / PAGE_SIZE);
-  const pageLink = (n: number) => ({ pathname: "/collection", query: { ...params, page: n } });
 
   return (
     <>
@@ -43,13 +41,7 @@ export default async function Collection({ searchParams }: PageProps<"/collectio
         locations={locations}
         formats={games.flatMap((g) => g.listFormats.map(({ id, name, extension }) => ({ game: g.id, id, name, extension })))}
       />
-      {(pages > 1 || page > 1) && (
-        <nav aria-label="Pages" className="mt-4 flex items-center justify-center gap-3 text-sm">
-          {page > 1 && <Link className="btn" href={pageLink(page - 1)}>Previous</Link>}
-          <span className="text-muted tabular-nums">Page {page} of {Math.max(pages, 1)}</span>
-          {page < pages && <Link className="btn" href={pageLink(page + 1)}>Next</Link>}
-        </nav>
-      )}
+      <Pages page={filter.page ?? 1} pages={Math.ceil(entries / PAGE_SIZE)} label="Pages" href={(n) => ({ pathname: "/collection", query: { ...params, page: n } })} />
     </>
   );
 }

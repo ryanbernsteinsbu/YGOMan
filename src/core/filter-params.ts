@@ -3,7 +3,7 @@ import { type CollectionFilter, SORTS } from "./collection";
 /** The table's filters as they stand in the page address. */
 export type FilterParams = Partial<Record<"name" | "type" | "set" | "rarity" | "atLeast" | "location" | "owner" | "sort" | "dir" | "page", string>>;
 
-const positive = (text: string | undefined) => {
+export const positive = (text: string | undefined) => {
   const n = Number(text);
   return Number.isInteger(n) && n > 0 && n < 1e7 ? n : undefined;
 };

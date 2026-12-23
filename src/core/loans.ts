@@ -1,4 +1,4 @@
-import { aliasedTable, and, count, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { aliasedTable, and, count, desc, eq, inArray, not, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { card, copy, loan, type loanStatus, printing, user } from "@/db/schema";
 import { visibleTo } from "./collection";
@@ -72,17 +72,33 @@ export async function moveLoan(db: Db, userId: string, loanId: number, step: Loa
 const owner = aliasedTable(user, "owner");
 const borrower = aliasedTable(user, "borrower");
 
-/** Both sides always see their loans, even after a friendship ends. */
-export const listLoans = (db: Db, userId: string) =>
-  db.select({
+export const LOAN_SECTIONS = ["lending", "borrowing", "history"] as const;
+export type LoanSection = (typeof LOAN_SECTIONS)[number];
+const LOANS_PER_PAGE = 25;
+
+/**
+ * One page of one section. Both sides always see their loans, even after a friendship ends.
+ * Open loans have sections of their own, so history can't push a card that is still out off the list.
+ */
+export async function listLoans(db: Db, userId: string, section: LoanSection, wantedPage = 1) {
+  const isOpen = inArray(loan.status, ["requested", "approved", "active"]);
+  const where = {
+    lending: and(isOpen, eq(copy.ownerId, userId)),
+    borrowing: and(isOpen, eq(loan.borrowerId, userId)),
+    history: and(not(isOpen), or(eq(copy.ownerId, userId), eq(loan.borrowerId, userId))),
+  }[section];
+  const [{ total }] = await db.select({ total: count() }).from(loan).innerJoin(copy, eq(copy.id, loan.copyId)).where(where);
+  const pages = Math.max(1, Math.ceil(total / LOANS_PER_PAGE));
+  const page = Math.min(wantedPage, pages); // finishing the last loan on a page shouldn't leave it empty
+  const rows = await db.select({
     id: loan.id,
     status: loan.status,
     dueOn: loan.dueOn,
-    updatedAt: loan.updatedAt,
     cardId: card.id,
     name: card.name,
     code: printing.code,
     variant: printing.variant,
+    label: printing.label,
     ownerId: copy.ownerId,
     ownerName: owner.name,
     borrowerName: borrower.name,
@@ -92,9 +108,12 @@ export const listLoans = (db: Db, userId: string) =>
     .innerJoin(card, eq(card.id, printing.cardId))
     .innerJoin(owner, eq(owner.id, copy.ownerId))
     .innerJoin(borrower, eq(borrower.id, loan.borrowerId))
-    .where(or(eq(copy.ownerId, userId), eq(loan.borrowerId, userId)))
+    .where(where)
     .orderBy(desc(loan.updatedAt), desc(loan.id))
-    .limit(200); // shortcut: older history is cut off, add paging when someone passes 200 loans
+    .limit(LOANS_PER_PAGE)
+    .offset((page - 1) * LOANS_PER_PAGE);
+  return { rows, total, page, pages };
+}
 
 export const countLoanRequests = async (db: Db, ownerId: string) => {
   const [row] = await db.select({ n: count() }).from(loan).innerJoin(copy, eq(copy.id, loan.copyId))

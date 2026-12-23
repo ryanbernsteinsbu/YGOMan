@@ -3,8 +3,11 @@ import { moveLoan } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
 import { CardImage } from "@/components/card-image";
 import { PrintingName } from "@/components/card-search";
+import { DueDate } from "@/components/due-date";
+import { Pages } from "@/components/pages";
 import { requireUser } from "@/core/auth";
-import { listLoans, type LoanStatus, type LoanStep, stepsFor } from "@/core/loans";
+import { positive } from "@/core/filter-params";
+import { listLoans, LOAN_SECTIONS, type LoanSection, type LoanStatus, type LoanStep, stepsFor } from "@/core/loans";
 import { db } from "@/db";
 
 export const metadata: Metadata = { title: "Loans" };
@@ -15,40 +18,42 @@ const STEP_NAMES: Record<LoanStep, string> = {
 const STATUS_NAMES: Record<LoanStatus, string> = {
   requested: "Waiting for an answer", approved: "Approved, not handed over yet", active: "Lent out", returned: "Returned", declined: "Declined", cancelled: "Cancelled",
 };
-const OPEN: LoanStatus[] = ["requested", "approved", "active"];
+const SECTIONS: Record<LoanSection, { title: string; empty: string | null }> = {
+  lending: { title: "Your cards", empty: "Nobody has asked for or borrowed your cards." },
+  borrowing: { title: "Cards you're borrowing", empty: "Open a friend's card in the collection to ask for it." },
+  history: { title: "History", empty: null },
+};
 
-export default async function Loans() {
+export default async function Loans({ searchParams }: PageProps<"/loans">) {
   const me = await requireUser();
-  const loans = await listLoans(db, me.id);
-  const open = loans.filter((l) => OPEN.includes(l.status));
-  const sections = [
-    { title: "Your cards", loans: open.filter((l) => l.ownerId === me.id), empty: "Nobody has asked for or borrowed your cards." },
-    { title: "Cards you're borrowing", loans: open.filter((l) => l.ownerId !== me.id), empty: "Open a friend's card in the collection to ask for it." },
-    { title: "History", loans: loans.filter((l) => !OPEN.includes(l.status)), empty: null },
-  ];
-  const today = new Date().toISOString().slice(0, 10);
+  const params = await searchParams;
+  const sections = await Promise.all(LOAN_SECTIONS.map(async (key) => {
+    const wanted = params[key];
+    return { key, ...SECTIONS[key], ...await listLoans(db, me.id, key, positive(typeof wanted === "string" ? wanted : undefined)) };
+  }));
+  // Each section keeps its place while another one turns its page.
+  const pages = Object.fromEntries(sections.filter((s) => s.page > 1).map((s) => [s.key, s.page]));
 
   return (
     <>
       <h1>Loans</h1>
-      {sections.map((section) => (section.loans.length > 0 || section.empty) && (
-        <section key={section.title} className="mt-8">
-          <h2 className="font-semibold">{section.title}</h2>
-          {section.loans.length === 0 && <p className="mt-2 text-muted">{section.empty}</p>}
-          {section.loans.length > 0 && (
+      {sections.map((section) => (section.total > 0 || section.empty) && (
+        <section key={section.key} className="mt-8">
+          <h2 className="font-semibold">{section.title}{section.total > 0 && <span className="ml-2 font-normal text-muted tabular-nums">{section.total}</span>}</h2>
+          {section.total === 0 && <p className="mt-2 text-muted">{section.empty}</p>}
+          {section.total > 0 && (
             <ul className="panel mt-2 divide-y divide-line">
-              {section.loans.map((l) => {
+              {section.rows.map((l) => {
                 const mine = l.ownerId === me.id;
-                const isOpen = OPEN.includes(l.status);
                 return (
                   <li key={l.id} className="flex flex-wrap items-center gap-4 p-3">
                     <CardImage cardId={l.cardId} className="w-11" />
                     <span className="min-w-52 flex-1">
                       <span className="block font-medium">{l.name}</span>
-                      <span className="block text-sm text-muted"><PrintingName {...l} label={null} /></span>
+                      <span className="block text-sm text-muted"><PrintingName {...l} /></span>
                       <span className="block text-sm">
                         {mine ? `To ${l.borrowerName}` : `From ${l.ownerName}`} · {STATUS_NAMES[l.status]}
-                        {isOpen && l.dueOn && <span className={l.status === "active" && l.dueOn < today ? "text-danger" : ""}> · {l.dueOn < today ? "Was due" : "Due"} {l.dueOn}</span>}
+                        {section.key !== "history" && l.dueOn && <> · <DueDate date={l.dueOn} lent={l.status === "active"} /></>}
                       </span>
                     </span>
                     <span className="flex flex-wrap gap-2">
@@ -61,6 +66,7 @@ export default async function Loans() {
               })}
             </ul>
           )}
+          <Pages page={section.page} pages={section.pages} label={`Pages of ${section.title.toLowerCase()}`} href={(n) => ({ pathname: "/loans", query: { ...pages, [section.key]: n } })} />
         </section>
       ))}
     </>
