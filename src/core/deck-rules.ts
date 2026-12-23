@@ -2,6 +2,9 @@ import type { CardIcon, DeckSettings, FormatRule } from "../games/types";
 
 // Runs in the browser and on the server, so this file must not import the database.
 
+/** A drafted deck is an ordinary deck that came out of a cube, so no banlist applies to it. */
+export type DeckKind = "deck" | "cube" | "drafted";
+
 export interface DeckDoc {
   format: string;
   pointCap: number;
@@ -9,6 +12,28 @@ export interface DeckDoc {
   zones: Record<string, number[]>;
   /** By card id. */
   flags: Record<string, string[]>;
+  /** Drafted decks only: the smallest main deck their draft allowed. */
+  mainMin?: number;
+}
+
+export const MAX_ZONE = 1000;
+
+/** What the deckbuilder does for each kind of deck. */
+export function settingsFor(kind: DeckKind, game: DeckSettings, doc: DeckDoc): DeckSettings {
+  if (kind === "deck") return game;
+  const cube = kind === "cube";
+  return {
+    ...game, kind,
+    // The format still chooses which cards there are and which version of their text.
+    formats: game.formats.map(({ id, name }) => ({ id, name })),
+    zones: game.zones.map((z, i) => ({
+      ...z,
+      name: !z.any ? z.name : cube ? "Free for every player" : "Not used",
+      min: cube ? 0 : i ? z.min : doc.mainMin ?? z.min,
+      max: cube || z.any ? MAX_ZONE : z.max,
+    })),
+    handSize: cube ? 0 : game.handSize,
+  };
 }
 
 export interface DeckCard {
@@ -66,6 +91,7 @@ export function whyNotMove(doc: DeckDoc, game: DeckSettings, card: DeckCard, zon
 
 /** Why one more copy can't be added, or null if it can. Points never block; they only warn. */
 export function whyNotAdd(doc: DeckDoc, cards: Cards, game: DeckSettings, card: DeckCard, zoneId: string): string | null {
+  if (game.kind) return whyNotMove(doc, game, card, zoneId);
   const format = formatOf(doc, game).name;
   const rule = card.formats[doc.format];
   if (!rule) return `${card.name} isn't allowed in ${format}.`;
@@ -80,7 +106,7 @@ export function findProblems(doc: DeckDoc, cards: Cards, game: DeckSettings) {
   const messages: string[] = [];
   const badCards = new Set<number>();
   const badZones = new Set<string>();
-  for (const id of new Set(allIds(doc))) {
+  for (const id of game.kind ? [] : new Set(allIds(doc))) {
     const card = cards[id];
     const rule = card.formats[doc.format];
     const n = copies(doc, cards, card.copyKey);
@@ -128,6 +154,7 @@ export function addSuggestedFlags(doc: DeckDoc, cards: Cards) {
 
 /** Moves the deck to another format, exchanging cards for the version that format plays. */
 export const switchFormat = (doc: DeckDoc, game: DeckSettings, format: string, swaps: Record<number, number>): DeckDoc => ({
+  ...doc,
   format,
   pointCap: game.formats.find((f) => f.id === format)?.pointCap ?? 0,
   zones: Object.fromEntries(Object.entries(doc.zones).map(([zone, ids]) => [zone, ids.map((id) => swaps[id] ?? id)])),

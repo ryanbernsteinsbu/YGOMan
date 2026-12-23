@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { DeckBuilder } from "@/app/(app)/decks/[id]/deck-builder";
 import { currentUser } from "@/core/auth";
-import { allIds } from "@/core/deck-rules";
+import { allIds, settingsFor } from "@/core/deck-rules";
 import { getSharedDeck, loadDeckCards } from "@/core/decks";
 import { db } from "@/db";
 import { getGame } from "@/games";
@@ -19,20 +19,20 @@ export async function generateMetadata({ params }: PageProps<"/share/[token]">):
 /** The only page that works without signing in. It shows the frozen copy and nothing about who made it. */
 export default async function SharedDeck({ params }: PageProps<"/share/[token]">) {
   const { token } = await params;
-  const { name, doc, game: gameId } = await load(token);
+  const { kind, name, doc, game: gameId } = await load(token);
   const [me, cards] = await Promise.all([currentUser(), loadDeckCards(db, allIds(doc))]);
   const game = getGame(gameId);
   return (
     <main className="px-4 py-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <Link className="font-semibold" href="/">Card collection</Link>
-        <ShareActions token={token} signedIn={Boolean(me)} />
+        <ShareActions token={token} signedIn={Boolean(me)} cube={kind === "cube"} />
       </div>
       <DeckBuilder
         deck={{ id: 0, version: 0, name, notes: "", shared: false, doc }}
         viewing="A shared copy. Changes to the original don't show here."
         gameId={game.id}
-        game={game.deck}
+        game={settingsFor(kind, game.deck, doc)}
         lists={me ? game.listFormats.map(({ id, name, extension }) => ({ game: game.id, id, name, extension })) : []}
         initialCards={cards}
         sets={[]}

@@ -1,0 +1,178 @@
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { beforeAll, expect, test } from "vitest";
+import { compareWithCollections } from "@/core/availability";
+import { saveCatalog } from "@/core/catalog";
+import { addCopies, updateCopies } from "@/core/collection";
+import { copyDeck, createDeck, getDeck, saveDeck } from "@/core/decks";
+import { act, createDraft, type DraftAction, DraftAction as Action, draftView, getDraft, isCardInDraft, listDrafts, listInvites, saveDraftedDeck, tick, type Viewer, writeDraftedList } from "@/core/drafts";
+import { acceptFriend, getFriendCode, listFriends, requestFriend } from "@/core/friends";
+import { moveLoan, requestLoan } from "@/core/loans";
+import { db } from "@/db";
+import { card, draft, loan, printing, user } from "@/db/schema";
+import { getGame } from "@/games";
+import { buildCatalog, type YgoproCard } from "@/games/ygo/catalog";
+
+const make = (id: number, extra: boolean): YgoproCard => ({
+  id, name: `Card ${id}`, humanReadableCardType: "Effect Monster", frameType: extra ? "fusion" : "effect", desc: "text", race: "Warrior", attribute: "EARTH",
+  typeline: ["Warrior", extra ? "Fusion" : "Effect"], atk: 1000, def: 0, level: 4, card_images: [{ id, image_url: "", image_url_small: "" }], misc_info: [{ formats: [], genesys_points: 0 }], // in no format, so the searches in other test files never see them
+});
+let main: number[], extra: number[], cubeId: number;
+let ann: Viewer & { userId: string }, bob: typeof ann, eve: typeof ann;
+const guest: Viewer = { userId: null, name: null, guestId: "guest-1" };
+
+async function person(name: string) {
+  const id = randomUUID();
+  await db.insert(user).values({ id, name, email: `${id}@example.com` });
+  return { userId: id, name, guestId: null };
+}
+const cubeDoc = () => ({ format: "tcg", pointCap: 0, flags: {}, zones: { main: main.slice(0, 40), extra, side: [main[40]] } });
+
+beforeAll(async () => {
+  const all = [...Array.from({ length: 41 }, (_, i) => make(5001 + i, false)), ...Array.from({ length: 20 }, (_, i) => make(6001 + i, true))];
+  const product = { productId: 70_001, name: "Card 5001", number: "TST-EN001", rarity: "Rare", url: "", setName: "Test", prices: { Unlimited: 2 } };
+  await saveCatalog(db, getGame("ygo"), buildCatalog(all, [product]));
+  const id = Object.fromEntries((await db.select().from(card).where(eq(card.game, "ygo"))).map((c) => [c.externalId, c.id]));
+  main = all.slice(0, 41).map((c) => id[c.id]);
+  extra = all.slice(41).map((c) => id[c.id]);
+  [ann, bob, eve] = [await person("Ann"), await person("Bob"), await person("Eve")];
+  await requestFriend(db, ann.userId, await getFriendCode(db, bob.userId));
+  await acceptFriend(db, bob.userId, (await listFriends(db, bob.userId)).incoming[0].friendshipId);
+  cubeId = await createDeck(db, ann.userId, "ygo", "Test cube", "cube", cubeDoc());
+});
+
+const room = async (settings = {}) => {
+  const token = await createDraft(db, ann.userId, cubeId);
+  await act(db, ann, token, { type: "settings", settings: { packs: 1, packSize: 4, extraPackSize: 2, randomSeats: false, ...settings } });
+  return token;
+};
+const view = async (token: string, who: Viewer) => draftView(db, (await getDraft(db, token))!, who, new Set());
+const pickFirst = async (token: string, who: Viewer) => {
+  const { turn } = await view(token, who);
+  if (turn) await act(db, who, token, { type: "pick", turn: turn.n, chosen: [0] });
+};
+
+test("friends are invited, others join by link, with or without an account", async () => {
+  const token = await room({ maxPlayers: 3 });
+  await expect(act(db, ann, token, { type: "invite", userId: eve.userId })).rejects.toThrow("only invite friends");
+  await act(db, ann, token, { type: "invite", userId: bob.userId });
+  expect((await listInvites(db, bob.userId)).map((i) => i.token)).toEqual([token]);
+  await act(db, bob, token, { type: "join" });
+  expect(await listInvites(db, bob.userId)).toEqual([]);
+  await expect(act(db, guest, token, { type: "join" })).rejects.toThrow("Type a name");
+  await act(db, guest, token, { type: "join", name: "Gus" });
+  await act(db, guest, token, { type: "join", name: "Twice" });
+  await expect(act(db, eve, token, { type: "join" })).rejects.toThrow("full");
+  expect((await view(token, eve)).players.map((p) => [p.name, p.guest])).toEqual([["Ann", false], ["Bob", false], ["Gus", true]]);
+  await act(db, bob, token, { type: "leave" });
+  await act(db, ann, token, { type: "remove", player: "guest-1" });
+  expect((await view(token, ann)).players).toHaveLength(1);
+  await act(db, ann, token, { type: "close" });
+  expect(await getDraft(db, token)).toBeNull();
+});
+
+test("only the host runs the draft", async () => {
+  const token = await room();
+  await act(db, bob, token, { type: "join" });
+  const hostOnly: DraftAction[] = [
+    { type: "settings", settings: { packs: 2 } }, { type: "invite", userId: eve.userId }, { type: "remove", player: ann.userId }, { type: "start" },
+    { type: "pause", paused: true }, { type: "auto", player: ann.userId, auto: true }, { type: "close" },
+  ];
+  for (const action of hostOnly) await expect(act(db, bob, token, action)).rejects.toThrow("Only the host");
+  await expect(createDraft(db, bob.userId, cubeId)).rejects.toThrow("doesn't exist"); // Ann's cube isn't shared
+  expect(Action.safeParse({ type: "settings", settings: { packs: 0 } }).success).toBe(false);
+});
+
+test("a draft runs to the end, shows nobody else's cards, and becomes a deck", async () => {
+  const token = await room();
+  await act(db, guest, token, { type: "join", name: "Gus" });
+  await act(db, ann, token, { type: "start" });
+  await expect(act(db, bob, token, { type: "join" })).rejects.toThrow("already started");
+  await saveDeck(db, ann.userId, cubeId, 1, { name: "Changed", notes: "", shared: false, doc: { ...cubeDoc(), zones: { main: [], extra: [], side: [] } } });
+  expect((await getDraft(db, token))!.name).toBe("Test cube"); // frozen at the start
+  await saveDeck(db, ann.userId, cubeId, 2, { name: "Test cube", notes: "", shared: true, doc: cubeDoc() });
+
+  const [hers, his] = [await view(token, ann), await view(token, guest)];
+  expect(hers.turn!.pack).toHaveLength(2);
+  expect(hers.turn!.pack).not.toEqual(his.turn!.pack);
+  expect(JSON.stringify(his)).not.toContain(JSON.stringify(hers.turn!.pack));
+  expect(await view(token, eve)).toMatchObject({ me: null, turn: null, picked: [] });
+  await expect(act(db, eve, token, { type: "pick", turn: 0, chosen: [0] })).rejects.toThrow("aren't in this draft");
+  await expect(saveDraftedDeck(db, ann, token)).rejects.toThrow("Finish the draft");
+
+  // The same pick sent twice at once counts once.
+  const twice = await Promise.allSettled([pickFirst(token, ann), pickFirst(token, ann)]);
+  expect(twice.map((r) => r.status).sort()).toContain("fulfilled");
+  for (let i = 0; i < 20 && (await getDraft(db, token))!.status !== "done"; i++) { await pickFirst(token, ann); await pickFirst(token, guest); }
+  const done = await view(token, ann);
+  expect(done.status).toBe("done");
+  expect(done.picked).toHaveLength(1 + 2 + 4);
+  const theirs = (await view(token, guest)).picked.slice(1);
+  expect(JSON.stringify(done)).not.toContain(theirs.join());
+
+  const deck = (await getDeck(db, ann.userId, await saveDraftedDeck(db, ann, token)))!;
+  expect(deck).toMatchObject({ kind: "drafted", name: "Test cube draft", doc: { mainMin: 40 } });
+  expect([deck.doc.zones.main.length, deck.doc.zones.extra.length, deck.doc.zones.side.length]).toEqual([5, 2, 0]);
+  expect(await writeDraftedList(db, guest, token, "ydk")).toMatch(/#main\n5041\n(5\d+\n){4}#extra\n(6\d+\n){2}/);
+  await expect(writeDraftedList(db, eve, token, "ydk")).rejects.toThrow("doesn't exist");
+  await expect(act(db, ann, token, { type: "close" })).rejects.toThrow("finished");
+  // A guest who signs in later still finds their cards.
+  expect(await saveDraftedDeck(db, { ...eve, guestId: "guest-1" }, token)).toBeGreaterThan(0);
+  expect((await listDrafts(db, ann.userId))[0]).toMatchObject({ token, status: "done", players: 2 });
+});
+
+test("cards that don't fit the deck start under Not used", async () => {
+  const token = await room({ extraPackSize: 10, bots: 1, maxPlayers: 2 });
+  await act(db, ann, token, { type: "start" });
+  await act(db, ann, token, { type: "auto", player: ann.userId, auto: true });
+  const row = (await getDraft(db, token))!;
+  row.state!.seats[0].picked.push(...extra.slice(0, 8));
+  await db.update(draft).set({ state: row.state }).where(eq(draft.token, token));
+  const deck = (await getDeck(db, ann.userId, await saveDraftedDeck(db, ann, token)))!;
+  expect([deck.doc.zones.extra.length, deck.doc.zones.side.length]).toEqual([15, 3]);
+});
+
+test("the clock picks for people who are away", async () => {
+  const token = await room({ timer: 10 });
+  await act(db, bob, token, { type: "join" });
+  await act(db, ann, token, { type: "start" }, 0);
+  expect(await tick(db, token, 9_999)).toEqual({ changed: false, next: 10_000 });
+  expect(await tick(db, token, 10_000)).toMatchObject({ changed: true });
+  await act(db, ann, token, { type: "pause", paused: true });
+  expect((await tick(db, token, 1e13)).next).toBeNull();
+  expect(await tick(db, "nope", 0)).toEqual({ changed: false, next: null });
+});
+
+test("guests only get pictures from drafts they play in", async () => {
+  const token = await room({ bots: 1 });
+  const other = { ...guest, guestId: "guest-2" };
+  await act(db, other, token, { type: "join", name: "Olga" });
+  expect(await isCardInDraft(db, "guest-2", main[3])).toBe(true);
+  expect(await isCardInDraft(db, "guest-2", 2 ** 30)).toBe(false);
+  expect(await isCardInDraft(db, "guest-3", main[3])).toBe(false);
+});
+
+test("friends can copy a shared cube, and strangers can't", async () => {
+  const copy = (await getDeck(db, bob.userId, await copyDeck(db, bob.userId, cubeId)))!;
+  expect(copy).toMatchObject({ kind: "cube", userId: bob.userId, shared: false, doc: cubeDoc() });
+  await expect(copyDeck(db, eve.userId, cubeId)).rejects.toThrow("doesn't exist");
+});
+
+test("a cube is compared with your cards, then your friends', then the shop", async () => {
+  const [{ id: printingId }] = await db.select().from(printing).where(eq(printing.productId, 70_001));
+  const give = (who: string, quantity: number) => addCopies(db, who, { printingId, finish: "Unlimited", condition: "Near Mint", locationId: null, quantity });
+  const wants = [main[0], main[0], main[0], main[0], main[1]];
+  const check = async (who = ann.userId) => (await compareWithCollections(db, who, wants)).map(({ wanted, have, lent, borrow, missing, friends }) => ({ wanted, have, lent, borrow, missing, friends: friends.map((f) => `${f.name} ${f.count}`) }));
+  const [one] = await give(ann.userId, 2);
+  const [his] = await give(bob.userId, 1);
+  await give(eve.userId, 5);
+  const none = { wanted: 1, have: 0, lent: 0, borrow: 0, missing: 1, friends: [] };
+  expect(await check()).toEqual([{ wanted: 4, have: 2, lent: 0, borrow: 1, missing: 1, friends: ["Bob 1"] }, none]);
+  await requestLoan(db, bob.userId, [one], null);
+  const [request] = await db.select().from(loan).where(eq(loan.borrowerId, bob.userId));
+  await moveLoan(db, ann.userId, request.id, "approve");
+  expect((await check())[0]).toMatchObject({ have: 1, lent: 1, borrow: 1, missing: 2 }); // promised
+  await updateCopies(db, bob.userId, [his], { hidden: true });
+  expect((await check())[0]).toMatchObject({ borrow: 0, missing: 3, friends: [] });
+  expect((await check(eve.userId))[0]).toMatchObject({ have: 5, missing: 0, friends: [] });
+});

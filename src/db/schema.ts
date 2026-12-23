@@ -4,7 +4,8 @@ import {
   type AnyPgColumn, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, pgView, real, serial, text, timestamp, unique, uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { CONDITIONS } from "../core/conditions";
-import type { DeckDoc } from "../core/deck-rules";
+import type { DeckDoc, DeckKind } from "../core/deck-rules";
+import type { DraftSettings, DraftState, Player } from "../core/draft-rules";
 import type { FormatRule } from "../games/types";
 
 const now = () => timestamp({ withTimezone: true }).notNull().defaultNow();
@@ -187,9 +188,11 @@ export const loan = pgTable("loan", {
   index().on(t.borrowerId),
 ]);
 
+/** Cubes are stored as decks too: both are a list of cards that is edited, saved and shared the same way. */
 export const deck = pgTable("deck", {
   id: serial().primaryKey(),
   userId: userId(),
+  kind: text().$type<DeckKind>().notNull().default("deck"),
   game: text().notNull(),
   name: text().notNull(),
   notes: text().notNull().default(""),
@@ -206,8 +209,30 @@ export const deck = pgTable("deck", {
 export const sharedDeck = pgTable("shared_deck", {
   token: text().primaryKey(),
   userId: userId(),
+  kind: text().$type<DeckKind>().notNull().default("deck"),
   game: text().notNull(),
   name: text().notNull(),
   doc: jsonb().$type<DeckDoc>().notNull(),
   createdAt: now(),
 }, (t) => [index().on(t.userId)]);
+
+/** One draft session. Every change locks the row and writes it whole, so two picks can't overwrite each other. */
+export const draft = pgTable("draft", {
+  /** Also the link that lets people join. */
+  token: text().primaryKey(),
+  hostId: userId(),
+  cubeId: integer().references(() => deck.id, { onDelete: "set null" }),
+  game: text().notNull(),
+  name: text().notNull(),
+  rules: text().notNull().default(""),
+  status: text().$type<"waiting" | "drafting" | "done">().notNull().default("waiting"),
+  settings: jsonb().$type<DraftSettings>().notNull(),
+  /** Frozen when the draft starts. Until then it follows the cube. */
+  cube: jsonb().$type<DeckDoc>().notNull(),
+  /** In seat order once started. */
+  players: jsonb().$type<Player[]>().notNull(),
+  invited: text().array().notNull().default([]),
+  state: jsonb().$type<DraftState>(),
+  createdAt: now(),
+  updatedAt: now(),
+}, (t) => [index().using("gin", t.players), index().using("gin", t.invited)]);

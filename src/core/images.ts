@@ -22,6 +22,11 @@ export async function cardImage(db: Db, cardId: number, size: "thumb" | "full"):
   });
 }
 
+/** Gets small pictures ready before many people ask for them at once. One at a time, so others can still load theirs. */
+export async function warmImages(db: Db, cardIds: number[]) {
+  for (const id of new Set(cardIds)) await cardImage(db, id, "thumb").catch(() => null); // a missing one is tried again when viewed
+}
+
 async function download(url: string, file: string) {
   await (gate = gate.then(() => sleep(100)));
   const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });

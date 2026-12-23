@@ -7,8 +7,12 @@ import * as collection from "@/core/collection";
 import { CONDITIONS } from "@/core/conditions";
 import { UserError } from "@/core/errors";
 import * as decks from "@/core/decks";
+import { allIds, type DeckKind } from "@/core/deck-rules";
+import { createDraft as openDraft, saveDraftedDeck as saveDrafted } from "@/core/drafts";
+import { draftViewer } from "@/core/draft-viewer";
 import * as friends from "@/core/friends";
 import { type FilterParams, toFilter } from "@/core/filter-params";
+import { warmImages } from "@/core/images";
 import * as lists from "@/core/lists";
 import * as loans from "@/core/loans";
 import { db } from "@/db";
@@ -85,17 +89,19 @@ export const acceptFriend = async (id: number) => run(Id, id, (me, v) => friends
 export const removeFriend = async (id: number) => run(Id, id, (me, v) => friends.removeFriend(db, me, v));
 export const resetFriendCode = async () => run(z.undefined(), undefined, (me) => friends.resetFriendCode(db, me));
 
-const DeckIds = z.array(Id).max(400);
-export const createDeck = async (game: string) =>
-  run(z.string(), game, (me, v) => decks.createDeck(db, me, v, "New deck"));
-export const importDeck = async (text: string) =>
-  run(ListText, text, async (me, v) => {
+const DeckIds = z.array(Id).max(3000);
+const Kind = z.enum(["deck", "cube", "drafted"]);
+export const createDeck = async (game: string, kind: DeckKind = "deck") =>
+  run(z.object({ game: z.string(), kind: Kind }), { game, kind }, (me, v) => decks.createDeck(db, me, v.game, v.kind === "cube" ? "New cube" : "New deck", v.kind));
+export const copyDeck = async (id: number) => run(Id, id, (me, v) => decks.copyDeck(db, me, v));
+export const importDeck = async (text: string, kind: DeckKind = "deck") =>
+  run(z.object({ text: ListText, kind: Kind }), { text, kind }, async (me, { text: v, kind }) => {
     const { game, format, zones, unknown } = await decks.readDeckList(db, v, null);
-    return { id: await decks.createDeck(db, me, game, "Imported deck", { format, pointCap: 0, zones, flags: {} }), unknown };
+    return { id: await decks.createDeck(db, me, game, kind === "cube" ? "Imported cube" : "Imported deck", kind, { format, pointCap: 0, zones, flags: {} }), unknown };
   });
 export const deleteDeck = async (id: number) => run(Id, id, (me, v) => decks.deleteDeck(db, me, v));
-export const shareDeck = async (game: string, deck: z.input<typeof decks.DeckInput>) =>
-  run(z.object({ game: z.string(), deck: decks.DeckInput }), { game, deck }, (me, v) => decks.shareDeck(db, me, v.game, v.deck));
+export const shareDeck = async (game: string, kind: DeckKind, deck: z.input<typeof decks.DeckInput>) =>
+  run(z.object({ game: z.string(), kind: Kind, deck: decks.DeckInput }), { game, kind, deck }, (me, v) => decks.shareDeck(db, me, v.game, v.kind, v.deck));
 export const copySharedDeck = async (token: string) => run(z.string().max(50), token, (me, v) => decks.copySharedDeck(db, me, v));
 export const readDeckList = async (text: string, format: string) =>
   run(z.object({ text: ListText, format: z.string() }), { text, format }, (_, v) => decks.readDeckList(db, v.text, v.format));
@@ -110,3 +116,12 @@ export const requestLoan = async (input: z.infer<typeof LoanRequest>) =>
   run(LoanRequest, input, (me, v) => loans.requestLoan(db, me, v.copyIds, v.dueOn));
 export const moveLoan = async (id: number, step: loans.LoanStep) =>
   run(z.object({ id: Id, step: z.enum(loans.LOAN_STEPS) }), { id, step }, (me, v) => loans.moveLoan(db, me, v.id, v.step));
+
+export const createDraft = async (cubeId: number) => run(Id, cubeId, async (me, v) => {
+    const token = await openDraft(db, me, v);
+    const cube = await decks.getDeck(db, me, v);
+    if (cube) void warmImages(db, allIds(cube.doc)).catch(console.error); // nobody waits for this
+    return token;
+  });
+export const saveDraftedDeck = async (token: string) =>
+  run(z.string().max(50), token, async (me, v) => saveDrafted(db, { ...await draftViewer(), userId: me }, v));

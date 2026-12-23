@@ -4,8 +4,9 @@ import { CardImage } from "@/components/card-image";
 import type { DeckCard } from "@/core/deck-rules";
 import type { Hover, HoverControl } from "./use-hover";
 
-/** The banlist or point label a format puts on a card. */
-export function RuleLabel({ card, format, className = "" }: { card: DeckCard; format: string; className?: string }) {
+/** The banlist or point label a format puts on a card. Cubes have no such rules, so there `format` is null. */
+export function RuleLabel({ card, format, className = "" }: { card: DeckCard; format: string | null; className?: string }) {
+  if (format === null) return null;
   const rule = card.formats[format];
   const base = `inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold tabular-nums ${className}`;
   if (!rule) return <span className={`${base} bg-danger text-bg`} title="Not allowed in this format">✕<span className="sr-only">Not allowed</span></span>;
@@ -19,7 +20,7 @@ export function RuleLabel({ card, format, className = "" }: { card: DeckCard; fo
  * The small window by the card the mouse is on. The mouse can move into it to scroll. Beside a list it opens to
  * the left, and in the deck it opens above or below, so moving along either never runs into it.
  */
-export function HoverWindow({ hover, control, format, flags }: { hover: Hover; control: HoverControl; format: string; flags: string[] }) {
+export function HoverWindow({ hover, control, format, flags }: { hover: Hover; control: HoverControl; format: string | null; flags: string[] }) {
   const { card, at } = hover;
   const [width, gap, edge] = [340, 4, 8];
   const { innerWidth, innerHeight } = window;
@@ -44,8 +45,8 @@ export function HoverWindow({ hover, control, format, flags }: { hover: Hover; c
   );
 }
 
-export function CardFacts({ card, format }: { card: DeckCard; format: string }) {
-  const note = card.formats[format]?.note;
+export function CardFacts({ card, format }: { card: DeckCard; format: string | null }) {
+  const note = format !== null && card.formats[format]?.note;
   return (
     <>
       <p className="flex items-start justify-between gap-2 font-semibold"><span>{card.name}</span><RuleLabel card={card} format={format} /></p>
@@ -65,7 +66,7 @@ export function CardFacts({ card, format }: { card: DeckCard; format: string }) 
   );
 }
 
-export function TileFace({ card, format, flags, showIcons }: { card: DeckCard; format: string; flags: string[]; showIcons: boolean }) {
+export function TileFace({ card, format, flags, showIcons }: { card: DeckCard; format: string | null; flags: string[]; showIcons: boolean }) {
   return (
     <>
       <CardImage cardId={card.id} sizes="(min-width: 64rem) 9vw, 21vw" />

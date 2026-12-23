@@ -49,7 +49,7 @@ export function SearchPanel({ open, setOpen, total, message, children }: {
           onPointerCancel={() => { dragFrom.current = null; setPulled(0); }}
         >
           <span aria-hidden className="absolute top-1.5 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-muted/50" />
-          <p><b>Add cards</b> <span className="text-muted">{total} in deck</span></p>
+          <p><b>Add cards</b> <span className="text-muted">{total} so far</span></p>
           <button className="btn" onClick={close}>Close</button>
         </div>
         {message && <p className="px-3 pt-2 text-sm text-danger lg:hidden">{message}</p>}

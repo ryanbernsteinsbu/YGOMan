@@ -6,7 +6,7 @@ import type { Db } from "@/db";
 import { card, deck, sharedDeck, user } from "@/db/schema";
 import { getGame } from "@/games";
 import type { CardList, GameModule } from "@/games/types";
-import { allIds, type Cards, type DeckCard, type DeckDoc, emptyDeck } from "./deck-rules";
+import { allIds, type Cards, type DeckCard, type DeckDoc, type DeckKind, emptyDeck, MAX_ZONE } from "./deck-rules";
 import { UserError } from "./errors";
 import { friendIds } from "./friends";
 import { cardsByListId, parseList } from "./lists";
@@ -57,8 +57,9 @@ export const DeckInput = z.object({
   doc: z.object({
     format: z.string(),
     pointCap: z.number().int().min(0).max(100_000),
-    zones: z.record(z.string(), z.array(z.number().int().positive()).max(400)),
+    zones: z.record(z.string(), z.array(z.number().int().positive()).max(MAX_ZONE)),
     flags: z.record(z.string().regex(/^\d+$/), z.array(z.string().max(40)).max(30)),
+    mainMin: z.number().int().min(1).max(100).optional(),
   }),
 });
 
@@ -67,7 +68,7 @@ const readableBy = (db: Db, viewerId: string) =>
 
 export const listDecks = (db: Db, viewerId: string) =>
   db.select({
-    id: deck.id, name: deck.name, game: deck.game, doc: deck.doc, shared: deck.shared, updatedAt: deck.updatedAt,
+    id: deck.id, kind: deck.kind, name: deck.name, game: deck.game, doc: deck.doc, shared: deck.shared, updatedAt: deck.updatedAt,
     userId: deck.userId, userName: user.name,
   }).from(deck).innerJoin(user, eq(user.id, deck.userId)).where(readableBy(db, viewerId)).orderBy(desc(deck.updatedAt), asc(deck.id));
 
@@ -77,9 +78,9 @@ export async function getDeck(db: Db, viewerId: string, id: number) {
   return row ? { ...row.deck, userName: row.userName } : null;
 }
 
-export async function createDeck(db: Db, userId: string, gameId: string, name: string, doc?: DeckDoc) {
+export async function createDeck(db: Db, userId: string, gameId: string, name: string, kind: DeckKind = "deck", doc?: DeckDoc, notes = "") {
   const game = getGame(gameId);
-  const [row] = await db.insert(deck).values({ userId, game: game.id, name, doc: doc ?? emptyDeck(game.deck) }).returning({ id: deck.id });
+  const [row] = await db.insert(deck).values({ userId, kind, game: game.id, name, notes, doc: doc ?? emptyDeck(game.deck) }).returning({ id: deck.id });
   return row.id;
 }
 
@@ -115,25 +116,32 @@ export async function deleteDeck(db: Db, userId: string, id: number) {
 
 // --- Share links ---
 
+/** Copies a deck this person can see into their own. */
+export async function copyDeck(db: Db, userId: string, id: number) {
+  const from = await getDeck(db, userId, id);
+  if (!from) throw new UserError("That deck doesn't exist any more.");
+  return createDeck(db, userId, from.game, from.name, from.kind, from.doc, from.notes);
+}
+
 /** Freezes a copy of a deck and returns the token for its link. Sharing the same deck again reuses the link. */
-export async function shareDeck(db: Db, userId: string, gameId: string, { name, doc }: z.infer<typeof DeckInput>) {
+export async function shareDeck(db: Db, userId: string, gameId: string, kind: DeckKind, { name, doc }: z.infer<typeof DeckInput>) {
   const game = getGame(gameId);
   await checkDoc(db, game, doc);
   const [same] = await db.select({ token: sharedDeck.token }).from(sharedDeck)
-    .where(and(eq(sharedDeck.userId, userId), eq(sharedDeck.game, game.id), eq(sharedDeck.name, name), eq(sharedDeck.doc, doc)));
+    .where(and(eq(sharedDeck.userId, userId), eq(sharedDeck.game, game.id), eq(sharedDeck.kind, kind), eq(sharedDeck.name, name), eq(sharedDeck.doc, doc)));
   if (same) return same.token;
   const token = randomBytes(12).toString("base64url");
-  await db.insert(sharedDeck).values({ token, userId, game: game.id, name, doc });
+  await db.insert(sharedDeck).values({ token, userId, kind, game: game.id, name, doc });
   return token;
 }
 
 export const getSharedDeck = async (db: Db, token: string) =>
-  (await db.select({ game: sharedDeck.game, name: sharedDeck.name, doc: sharedDeck.doc }).from(sharedDeck).where(eq(sharedDeck.token, token)))[0] ?? null;
+  (await db.select({ kind: sharedDeck.kind, game: sharedDeck.game, name: sharedDeck.name, doc: sharedDeck.doc }).from(sharedDeck).where(eq(sharedDeck.token, token)))[0] ?? null;
 
 export async function copySharedDeck(db: Db, userId: string, token: string) {
   const shared = await getSharedDeck(db, token);
   if (!shared) throw new UserError("That shared deck doesn't exist any more.");
-  return createDeck(db, userId, shared.game, shared.name, shared.doc);
+  return createDeck(db, userId, shared.game, shared.name, shared.kind, shared.doc);
 }
 
 /** Visitors without an account may only load pictures of cards that are in some shared deck. */
@@ -142,13 +150,13 @@ export const isCardShared = async (db: Db, cardId: number) =>
 
 // --- Deck lists ---
 
-const MAX_CARDS = 300;
+const MAX_CARDS = MAX_ZONE; // so any list that can be read can also be saved
 
 /** Reads a deck list into zones, keeping its order, even if it breaks the format's rules. */
 export async function readDeckList(db: Db, text: string, format: string | null) {
   const { game, list } = parseList(text);
   const wanted = Object.values(list).flat();
-  if (wanted.length > MAX_CARDS) throw new UserError(`That list has ${wanted.length} cards, too many for a deck.`);
+  if (wanted.length > MAX_CARDS) throw new UserError(`That list has ${wanted.length} cards, too many to read.`);
   const found = await findByListId(db, game.id, wanted);
   const chosen = format ?? game.deck.formats[0].id;
   const { swaps, cards } = await cardsForFormat(db, game.id, [...found.values()], chosen);

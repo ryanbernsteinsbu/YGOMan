@@ -1,6 +1,6 @@
 # Card collection
 
-Track trading cards with friends: who owns each card, where it is, and who can lend it. Yu-Gi-Oh! first, built so other games can be added. The plan is in [docs/design.md](docs/design.md).
+Track trading cards with friends: who owns each card, where it is, and who can lend it. Build decks and cubes, and draft a cube live with friends. Yu-Gi-Oh! first, built so other games can be added. The plan is in [docs/design.md](docs/design.md).
 
 ## Run it
 

@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { requireUser } from "@/core/auth";
-import { allIds } from "@/core/deck-rules";
+import { allIds, settingsFor } from "@/core/deck-rules";
 import { listSetNames, listTagCombos } from "@/core/deck-search";
 import { getDeck, loadDeckCards } from "@/core/decks";
 import { db } from "@/db";
 import { getGame } from "@/games";
+import { CubeActions } from "./cube-actions";
 import { DeckBuilder } from "./deck-builder";
 
 const load = cache(async (param: string) => {
@@ -29,13 +30,15 @@ export default async function Deck({ params }: PageProps<"/decks/[id]">) {
     <DeckBuilder
       key={deck.id}
       deck={{ id: deck.id, version: deck.version, name: deck.name, notes: deck.notes, shared: deck.shared, doc: deck.doc }}
-      viewing={mine ? null : `${deck.userName}'s deck. You can look, but not change it.`}
+      viewing={mine ? null : `${deck.userName}'s ${deck.kind === "cube" ? "cube" : "deck"}. You can look, but not change it.`}
       gameId={game.id}
-      game={game.deck}
+      game={settingsFor(deck.kind, game.deck, deck.doc)}
       lists={game.listFormats.map(({ id, name, extension }) => ({ game: game.id, id, name, extension }))}
       initialCards={cards}
       sets={sets}
       combos={combos}
-    />
+    >
+      {deck.kind === "cube" && <CubeActions id={deck.id} mine={mine} />}
+    </DeckBuilder>
   );
 }

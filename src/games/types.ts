@@ -70,6 +70,8 @@ export interface DeckSettings {
   filters: DeckFilter[];
   flags: { name: string; flags: string[] }[];
   handSize: number;
+  /** Set by settingsFor, not by games. Cubes and drafted decks have no banlist, copy limits or points. */
+  kind?: "cube" | "drafted";
 }
 
 /** A search filter on one of the card's attributes. */

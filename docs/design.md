@@ -1,6 +1,6 @@
 # Card collection manager: design
 
-Status, 2026-12-23: steps 1 to 5 of the build order are done. Next is deployment.
+Status, 2026-12-23: steps 1 to 6 of the build order are done. Next is deployment.
 
 ## Scope
 
@@ -14,7 +14,7 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 - Non-English cards.
 - Master Duel.
 - CSV import. Nobody has an existing list.
-- Comparing a deck with the collection. See "Deck availability".
+- Comparing a deck with the collection. Cubes have this already. See "Deck availability".
 
 ## Main ideas
 
@@ -33,8 +33,9 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 | `location` | user, parent location, name, hidden |
 | `copy` | printing, finish, condition, owner, holder, location, hidden |
 | `loan` | copy, borrower, status, due date, where it goes back to |
-| `deck` | user, game, name, notes, shared, version, and one JSON document with the format, point cap, cards in order and flags |
-| `shared_deck` | token, user, game, name, and a frozen copy of the deck document |
+| `deck` | user, kind (deck, cube or drafted), game, name, notes, shared, version, and one JSON document with the format, point cap, cards in order and flags |
+| `draft` | token, host, cube, status, settings, frozen cube, players, invited users, and the state of play |
+| `shared_deck` | token, user, kind, game, name, and a frozen copy of the deck document |
 
 Notes:
 - `variant` is the rarity. `finish` is the edition in Yu-Gi-Oh and foil or normal in Magic. TCGplayer uses the same split for every game.
@@ -56,6 +57,8 @@ Notes:
 - A share link works for anyone, even without an account. It shows a frozen copy of the cards and flags, never the notes or the owner's name. Visitors without an account can only load pictures of cards in shared decks.
 - Removing a friend hides both collections, but open loans stay visible to both people until closed.
 - Every read of another user's data goes through one server-side visibility check, with tests for strangers, pending requests, friends, former friends and hidden cards.
+- A draft link works for anyone too. Guests type a name and get a cookie; the app only ever shows a hash of it. They reach that draft and its card pictures, and nothing else.
+- Nobody is ever sent another player's picks, not even after the draft.
 - Sign-in is with Google only. Keeping the Google project in Testing mode limits it to listed addresses. Anyone who does get in still sees nothing without an accepted friend request.
 
 ## Loans
@@ -85,9 +88,25 @@ Notes:
 - `src/core/deck-rules.ts` holds the rules. It runs in the browser and knows no game.
 - The mouse adds, removes and drags. Touch and keyboard do the same through the card's details window.
 
+## Cubes and drafts
+
+- A cube is a deck of kind `cube`. It uses the same builder, saving and sharing. `settingsFor` in `deck-rules.ts` turns off the banlist, copy limits and points, and turns the side deck into cards every player gets for free.
+- A cube's format only chooses which cards can be searched and which version of their text is used.
+- The cards page of a cube counts what you have, what friends can lend and what is missing. It works by card, so any printing counts.
+- A draft follows its cube until it starts, and then keeps its own copy.
+- `src/core/draft-rules.ts` holds the draft itself as pure functions: deal, pick, time out, pause. It knows no game: the first zone is drafted in main packs, and other zones in extra packs.
+- The whole state is one database row, locked for each change, so nothing is lost if the server restarts.
+- Each browser holds one open connection (server-sent events) and gets its own view after every change. Actions are ordinary requests.
+- Every pack in hand has a turn number, so a repeated click or a pick that crosses with the timer can't take a card from the next pack.
+- A pack with no choice left is taken automatically.
+- Who is online and the running timers live in the memory of one server process.
+- Bots are for testing and always take the first card.
+- A drafted deck is a deck of kind `drafted`: no banlist, and the side deck becomes "Not used".
+- Other ways to draft, such as Winston or Grid, are not built. They would need their own rules file and table.
+
 ## Deck availability (later)
 
-A separate view will compare a deck with what you and your friends own, sorting copies into:
+Cubes already have this check, in `src/core/availability.ts`. The same view for decks would sort copies into:
 
 1. Mine and free
 2. Mine, but lent out
@@ -169,7 +188,7 @@ Deck list formats belong to the game module (`listFormats`, `zoneOf`), so Magic 
 - Next.js and TypeScript, installable on phones
 - Postgres with Drizzle
 - Better Auth for Google sign-in
-- Docker Compose for the server: app, database, and Caddy for HTTPS (not built yet)
+- Docker Compose for the server: app, database, and Caddy for HTTPS (not built yet). Check that Caddy passes live draft updates on at once
 - Nightly database backup copied off the server
 
 ```
@@ -187,6 +206,7 @@ src/app/          pages and API
 3. Collection, locations, quick entry
 4. Loans
 5. Deckbuilder, formats and banlists
-6. Deployment to the cloud server
+6. Cubes and live drafts
+7. Deployment to the cloud server
 
 Later: deck availability, scanner, Magic, CSV, shopping lists, wishlists and trades, collection value.

@@ -113,9 +113,9 @@ export function DeckSearch({ gameId, game, format, sets, combos, inDeck, onPick,
                 </label>
               )
               : <Chips key={f.id} label={f.label} options={f.options.map((o) => [o, o])} on={picked(fields, f.id)} toggle={(o) => toggle(f.id, o)} />))}
-          {usesPoints
+          {!game.kind && (usesPoints
             ? <RangeBox label="Points" value={points} onChange={setPoints} />
-            : <Chips label="Limit" options={LIMITS} on={limits} toggle={(n) => setLimits((old) => (old.includes(n) ? old.filter((x) => x !== n) : [...old, n]))} />}
+            : <Chips label="Limit" options={LIMITS} on={limits} toggle={(n) => setLimits((old) => (old.includes(n) ? old.filter((x) => x !== n) : [...old, n]))} />)}
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
           <label className="flex items-center gap-2 text-muted">Sort
@@ -136,7 +136,7 @@ export function DeckSearch({ gameId, game, format, sets, combos, inDeck, onPick,
       <ul className={`min-h-40 flex-1 overflow-y-auto overscroll-contain ${result && result.key !== key ? "opacity-60" : ""}`}>
         {result?.cards.map((card) => (
           <li key={card.id} className="flex items-center">
-            <ResultButton card={card} format={format.id} count={inDeck(card)} onPick={onPick} hover={hover} onDrag={onDrag} />
+            <ResultButton card={card} format={game.kind ? null : format.id} count={inDeck(card)} place={game.kind === "cube" ? "cube" : "deck"} onPick={onPick} hover={hover} onDrag={onDrag} />
             <button className="btn mr-1 hidden min-w-10 pointer-coarse:inline-flex" aria-label={`Add ${card.name}`} onClick={() => onPick(card, "add")}>+</button>
           </li>
         ))}
@@ -146,8 +146,8 @@ export function DeckSearch({ gameId, game, format, sets, combos, inDeck, onPick,
   );
 }
 
-function ResultButton({ card, format, count, onPick, hover, onDrag }: {
-  card: DeckCard; format: string; count: number;
+function ResultButton({ card, format, count, place, onPick, hover, onDrag }: {
+  card: DeckCard; format: string | null; count: number; place: string;
 } & Pick<Parameters<typeof DeckSearch>[0], "onPick" | "hover" | "onDrag">) {
   const [touch, setTouch] = useState(false);
   return (
@@ -165,7 +165,7 @@ function ResultButton({ card, format, count, onPick, hover, onDrag }: {
         <span className="block truncate font-medium">{card.name}</span>
         <span className="block truncate text-xs text-muted">{card.typeLine}</span>
       </span>
-      {count > 0 && <span className="text-xs text-muted tabular-nums">{count} in deck</span>}
+      {count > 0 && <span className="text-xs text-muted tabular-nums">{count} in {place}</span>}
       <RuleLabel card={card} format={format} />
     </button>
   );

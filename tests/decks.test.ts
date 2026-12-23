@@ -89,7 +89,7 @@ test("deck lists come in as they are, and go out the same", async () => {
   expect(list.zones).toEqual({ main: [id["101"], id["104"], id["104"]], extra: [old], side: [old] });
   expect(list.unknown).toEqual(["999"]);
   expect(await writeDeckList(db, "ygo", "ydk", list.zones)).toBe("#main\n101\n104\n104\n#extra\n511002994\n!side\n511002994\n");
-  await expect(readDeckList(db, `#main\n${"101\n".repeat(301)}`, null)).rejects.toThrow("too many");
+  await expect(readDeckList(db, `#main\n${"101\n".repeat(1001)}`, null)).rejects.toThrow("too many");
   // For a collection both versions are the same card.
   expect((await readList(db, "#main\n511002994\n7391448\n")).entries).toMatchObject([{ name: "Goyo Guardian", quantity: 2 }]);
 });
@@ -137,22 +137,22 @@ test("a share link holds its own copy of the deck", async () => {
   const deckId = await createDeck(db, ann, "ygo", "Shared");
   const { doc, version } = (await getDeck(db, ann, deckId))!;
   const mine = { ...doc, zones: { ...doc.zones, main: [id["101"]] }, flags: { [id["101"]]: ["Brick"] } };
-  const token = await shareDeck(db, ann, "ygo", { name: "Shared", doc: mine });
-  expect(await shareDeck(db, ann, "ygo", { name: "Shared", doc: mine })).toBe(token);
-  expect(await shareDeck(db, ann, "ygo", { name: "Shared", doc })).not.toBe(token);
-  expect(await shareDeck(db, bob, "ygo", { name: "Shared", doc: mine })).not.toBe(token);
+  const token = await shareDeck(db, ann, "ygo", "deck", { name: "Shared", doc: mine });
+  expect(await shareDeck(db, ann, "ygo", "deck", { name: "Shared", doc: mine })).toBe(token);
+  expect(await shareDeck(db, ann, "ygo", "deck", { name: "Shared", doc })).not.toBe(token);
+  expect(await shareDeck(db, bob, "ygo", "deck", { name: "Shared", doc: mine })).not.toBe(token);
 
   // Changing and deleting the original, or editing someone's copy, leaves the shared one alone.
   await saveDeck(db, ann, deckId, version, { name: "Changed", notes: "secret", shared: false, doc });
   await deleteDeck(db, ann, deckId);
   const copyId = await copySharedDeck(db, bob, token);
   await saveDeck(db, bob, copyId, 1, { name: "Bob's", notes: "", shared: false, doc });
-  expect(await getSharedDeck(db, token)).toEqual({ game: "ygo", name: "Shared", doc: mine });
+  expect(await getSharedDeck(db, token)).toEqual({ kind: "deck", game: "ygo", name: "Shared", doc: mine });
   expect(await getDeck(db, ann, copyId)).toBeNull(); // the copy is private to whoever saved it
 
   expect(await getSharedDeck(db, "guess")).toBeNull();
   await expect(copySharedDeck(db, bob, "guess")).rejects.toThrow("doesn't exist");
-  await expect(shareDeck(db, ann, "ygo", { name: "x", doc: { ...doc, zones: { main: [2 ** 30] } } })).rejects.toThrow("don't exist");
+  await expect(shareDeck(db, ann, "ygo", "deck", { name: "x", doc: { ...doc, zones: { main: [2 ** 30] } } })).rejects.toThrow("don't exist");
   expect(await isCardShared(db, id["101"])).toBe(true);
   expect(await isCardShared(db, id["105"])).toBe(false);
 });

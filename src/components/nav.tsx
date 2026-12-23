@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const LINKS = [["/collection", "Collection"], ["/decks", "Decks"], ["/add", "Add cards"], ["/locations", "Locations"], ["/loans", "Loans"], ["/friends", "Friends"]] as const;
+const LINKS = [["/collection", "Collection"], ["/decks", "Decks"], ["/cubes", "Cubes"], ["/add", "Add cards"], ["/locations", "Locations"], ["/loans", "Loans"], ["/friends", "Friends"]] as const;
 
 export function Nav({ badges }: { badges: Partial<Record<string, number>> }) {
   const path = usePathname();

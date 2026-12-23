@@ -6,13 +6,13 @@ import { useState } from "react";
 const client = createAuthClient();
 const DEV_PASSWORD = "local-development";
 
-export function SignIn({ google, dev }: { google: boolean; dev: boolean }) {
+export function SignIn({ google, dev, after }: { google: boolean; dev: boolean; after: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   async function withGoogle() {
     setPending(true);
-    const { error } = await client.signIn.social({ provider: "google", callbackURL: "/collection" });
+    const { error } = await client.signIn.social({ provider: "google", callbackURL: after });
     if (error) { setError("Google sign-in didn't start. Try again."); setPending(false); }
   }
 
@@ -22,8 +22,7 @@ export function SignIn({ google, dev }: { google: boolean; dev: boolean }) {
     const known = await client.signIn.email(login);
     const { error } = known.error ? await client.signUp.email({ ...login, name }) : known;
     if (error) { setError(error.message ?? "Sign-in failed."); setPending(false); return; }
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load drops the last user's cached pages
-    window.location.assign("/collection");
+    window.location.assign(after); // a full load drops the last user's cached pages
   }
 
   return (

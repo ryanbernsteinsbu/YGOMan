@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Decks" };
 
 export default async function Decks() {
   const me = await requireUser();
-  const decks = await listDecks(db, me.id);
+  const decks = (await listDecks(db, me.id)).filter((d) => d.kind !== "cube");
   const mine = decks.filter((d) => d.userId === me.id);
   const others = decks.filter((d) => d.userId !== me.id);
   const row = (d: (typeof decks)[number]) => {
@@ -24,7 +24,7 @@ export default async function Decks() {
         <span className="min-w-0">
           <Link className="link font-medium" href={`/decks/${d.id}`}>{d.name}</Link>
           <span className="block text-sm text-muted">
-            {d.userId !== me.id && `${d.userName} · `}{formatOf(d.doc, deck).name} · {deck.zones.map((z) => d.doc.zones[z.id]?.length ?? 0).join(" / ")} cards
+            {d.userId !== me.id && `${d.userName} · `}{d.kind === "drafted" ? "Drafted" : formatOf(d.doc, deck).name} · {deck.zones.map((z) => d.doc.zones[z.id]?.length ?? 0).join(" / ")} cards
             {d.userId === me.id && d.shared && " · Shared with friends"} · Changed <LocalTime time={d.updatedAt.toISOString()} />
           </span>
         </span>
