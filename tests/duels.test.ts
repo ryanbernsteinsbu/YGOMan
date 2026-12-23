@@ -74,9 +74,14 @@ test("a friend is invited, both get ready, play, side and play again", async () 
   const lastLine = over.table!.log.at(-1)!.n;
 
   await act(ann, table, { type: "again" });
-  await expect(act(ann, table, { type: "side", into: token, out: main[0] })).rejects.toThrow("take the place"); // not in the side deck
-  await expect(act(ann, table, { type: "side", into: side[0], out: extra[0] })).rejects.toThrow("take the place"); // a main deck card
-  await act(ann, table, { type: "side", into: side[0], out: main[0] });
+  await expect(act(ann, table, { type: "side", into: [token], out: [main[0]] })).rejects.toThrow("take the place"); // not in the side deck
+  await expect(act(ann, table, { type: "side", into: [side[0]], out: [extra[0]] })).rejects.toThrow("take the place"); // a main deck card
+  await expect(act(ann, table, { type: "side", into: side, out: [main[0]] })).rejects.toThrow("take the place");
+  await expect(act(ann, table, { type: "side", into: [side[0]], out: [main[0], main[1]] })).rejects.toThrow("as many");
+  await act(ann, table, { type: "side", into: side, out: [main[3], main[1]] });
+  expect((await view(table, ann)).deck!.zones).toEqual({ main: [main[0], side[1], main[2], side[0], ...main.slice(4)], extra, side: [main[3], main[1]] });
+  await act(ann, table, { type: "side", into: [main[3], main[1]], out: side });
+  await act(ann, table, { type: "side", into: [side[0]], out: [main[0]] });
   expect((await view(table, ann)).deck!.zones).toEqual({ main: [side[0], ...main.slice(1)], extra, side: [main[0], side[1]] });
   await act(ann, table, { type: "ready", ready: true });
   await act(bob, table, { type: "ready", ready: true });

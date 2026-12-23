@@ -19,7 +19,7 @@ export function DuelRoom({ token, board, game, tokens, friends, decks }: {
     return <Table key={duel.view.table.start} duel={duel} table={duel.view.table} board={boardFor(board, duel.view.formats)} tokens={tokens} status={status} act={act} />;
   }
   return (
-    <main className="mx-auto max-w-[90rem] px-4 py-5">
+    <main className="mx-auto max-w-[90rem] px-4 py-5 has-data-wide:max-w-none">
       <div className="mb-4 flex items-center justify-between"><Link className="text-sm font-semibold" href="/duel">Back to duels</Link><ThemeButton /></div>
       <h1>Duel</h1>
       <p role="status" className="min-h-5 text-sm text-danger">{status}</p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Crosshair, Swords, Zap } from "lucide-react";
+import { Swords, Zap } from "lucide-react";
 import type { CSSProperties, DragEvent, MouseEvent, ReactNode } from "react";
 import { CardImage } from "@/components/card-image";
 import type { Cards } from "@/core/deck-rules";
@@ -10,9 +10,8 @@ import type { DuelBoard } from "@/games/types";
 /** Cards on the table are small, so the small pictures do. Many large ones at once would hold up clicks. */
 export const SMALL = "(max-width: 64rem) 4rem, 7rem";
 
-export const Back = ({ className = "" }: { className?: string }) => (
-  <span className={`block aspect-[59/86] rounded-[4%] border border-black/50 bg-[#6b3f1d] bg-[radial-gradient(ellipse_at_center,#1c1410_0_22%,#a5652c_24%_30%,#6b3f1d_60%,#3c2210)] ${className}`} />
-);
+export const BACK = "block aspect-[59/86] rounded-[4%] border border-black/50 bg-[#6b3f1d] bg-[radial-gradient(ellipse_at_center,#1c1410_0_22%,#a5652c_24%_30%,#6b3f1d_60%,#3c2210)]";
+export const Back = ({ className = "" }: { className?: string }) => <span className={`${BACK} ${className}`} />;
 
 export interface TileProps {
   card: SeenCard;
@@ -21,6 +20,8 @@ export interface TileProps {
   onOpen: (e: MouseEvent<HTMLElement>) => void;
   onLook: () => void;
   onDragStart: (e: DragEvent<HTMLElement>) => void;
+  /** Changes each time it is targeted. */
+  target?: number;
 }
 
 const nameOf = (card: SeenCard, cards: Cards) => (card.id === null ? "Face-down card" : `${cards[card.id]?.name ?? "Card"}${card.up ? "" : ", face-down"}`);
@@ -42,23 +43,30 @@ const RED = "#c22a20", BLUE = "#1d6fd1";
 const Sign = ({ color, className = "", children }: { color: string; className?: string; children: ReactNode }) => (
   <span className={`grid size-[calc(var(--cw)*0.8)] place-items-center rounded-full text-white shadow-lg [&>svg]:size-3/5 ${className}`} style={{ background: color }}>{children}</span>
 );
-const Target = ({ className = "" }: { className?: string }) => <Sign color={RED} className={className}><Crosshair /></Sign>;
+/** Goes around a card that is targeted, so the card itself stays in sight. `n` changes each time it is targeted. */
+const Target = ({ n }: { n: number }) => (
+  <svg key={n} aria-hidden data-fx="target" viewBox="-6 -6 71 98" preserveAspectRatio="none" fill="none" className="fx-target pointer-events-none absolute -inset-[7%] z-40 h-[114%] w-[114%] drop-shadow-[0_0_0.5rem_#ff3b2f]">
+    <rect width="59" height="86" rx="3" stroke={RED} strokeWidth="3" />
+    <path d="M0 22V0H20M39 0H59V22M59 64V86H39M20 86H0V64" stroke="#fff" strokeWidth="9" />
+    <path d="M0 22V0H20M39 0H59V22M59 64V86H39M20 86H0V64" stroke={RED} strokeWidth="6" />
+  </svg>
+);
 
 /** A card in a hand, a pile or a list. Its owner sees its face even if it is face-down. */
-export function HandCard({ card, cards, draggable, onOpen, onLook, onDragStart, target, className = "" }: TileProps & { /** Changes each time it is targeted. */ target?: number; className?: string }) {
+export function HandCard({ card, cards, draggable, onOpen, onLook, onDragStart, target, className = "" }: TileProps & { className?: string }) {
   return (
     <button
       type="button" data-uid={card.uid} draggable={draggable} aria-label={nameOf(card, cards)} className={`relative block cursor-pointer ${className}`}
       onClick={onOpen} onPointerEnter={onLook} onFocus={onLook} onDragStart={onDragStart}
     >
       {card.id === null ? <Back className="w-full" /> : <CardImage cardId={card.id} sizes={SMALL} />}
-      {target && <span key={target} data-fx="target" className="pointer-events-none absolute inset-0 z-40 grid place-items-center"><Target className="fx-target aspect-square size-auto! w-4/5!" /></span>}
+      {target && <Target n={target} />}
     </button>
   );
 }
 
 /** A card in a zone, with its materials showing behind it. */
-export function FieldCard({ card, materials, cards, board, draggable, onOpen, onLook, onDragStart, mine, stats }: TileProps & { materials: SeenCard[]; board: DuelBoard; mine: boolean; stats: boolean }) {
+export function FieldCard({ card, materials, cards, board, draggable, onOpen, onLook, onDragStart, target, mine, stats }: TileProps & { materials: SeenCard[]; board: DuelBoard; mine: boolean; stats: boolean }) {
   const face = (c: SeenCard, down = false) => (c.id === null || down ? <Back className="w-full" /> : <CardImage cardId={c.id} sizes={SMALL} />);
   return (
     <button
@@ -69,10 +77,11 @@ export function FieldCard({ card, materials, cards, board, draggable, onOpen, on
       {materials.slice(0, 4).map((m, i) => (
         <span key={m.uid} className="absolute w-(--cw)" style={{ transform: `translate(${(i + 1) * 7}%, ${(i + 1) * -2}%)`, zIndex: -i - 1 }}>{face(m)}</span>
       ))}
-      <span className={`block w-(--cw) shadow-md transition-transform ${card.turned ? "rotate-90 max-lg:scale-75" : ""}`}>
+      <span className={`relative block w-(--cw) shadow-md transition-transform ${card.turned ? "rotate-90 max-lg:scale-75" : ""}`}>
         {face(card, !card.up)}
-        {/* Only its controller is sent the face of a set card, so they can tell theirs apart. */}
-        {!card.up && card.id !== null && <CardImage cardId={card.id} className="absolute! inset-0 m-auto w-3/5 opacity-85" />}
+        {/* Only its controller is sent the face of a set card, so they can tell theirs apart. Turned cards are shrunk to fit on small screens, but this picture isn't. */}
+        {!card.up && card.id !== null && <CardImage cardId={card.id} className={`absolute! top-1/2 left-1/2 w-[calc(var(--cw)*0.6)] -translate-1/2 opacity-85 ${card.turned ? "max-lg:scale-[1.333]" : ""}`} />}
+        {target && <Target n={target} />}
       </span>
       {card.up && (stats || card.stats) && <Stats card={card} cards={cards} board={board} />}
       {card.counters > 0 && <span className="absolute top-0 left-0 z-10 grid size-6 place-items-center rounded-full bg-[#ffd34d] text-xs font-bold text-black shadow" title="Counters">{card.counters}</span>}
@@ -99,12 +108,12 @@ export function stack(count: number): CSSProperties {
 interface Place { col: number; row: number }
 const cell = (at: Place) => ({ gridColumn: at.col + 1, gridRow: at.row + 1 });
 
-/** A declared effect or a target, over the place where the card is. `card` is only left out where the card itself is in sight. */
-export const Declared = ({ kind, card, style, className = "" }: { kind: "effect" | "target"; card?: number; style?: CSSProperties; className?: string }) => (
-  <div aria-hidden data-fx={kind} style={style} className={`pointer-events-none z-40 grid place-items-center *:col-start-1 *:row-start-1 ${className}`}>
+/** A declared effect over the place where the card is, or a target that can't be framed where it lies, such as one in a pile. */
+export const Declared = ({ n, kind, card, style, className = "" }: { n: number; kind: "effect" | "target"; card?: number; style?: CSSProperties; className?: string }) => (
+  <div aria-hidden data-fx={kind === "effect" ? kind : undefined} style={style} className={`pointer-events-none z-40 grid place-items-center *:col-start-1 *:row-start-1 ${className}`}>
     {kind === "effect" && <span className="fx-ring aspect-square w-(--cw) rounded-full border-4 border-[#3b9cff] bg-[#3b9cff]/25" />}
-    {card !== undefined && <span className={`${kind === "effect" ? "fx-declare shadow-[0_0_2rem_0.4rem_#3b9cff]" : "fx-target"} w-(--cw) rounded-[4%]`}><CardImage cardId={card} sizes={SMALL} /></span>}
-    {kind === "effect" ? <Sign color={BLUE} className="fx-declare"><Zap /></Sign> : <Target className="fx-target" />}
+    {card !== undefined && <span className={`${kind === "effect" ? "fx-declare shadow-[0_0_2rem_0.4rem_#3b9cff]" : "fx-target"} relative w-(--cw) rounded-[4%]`}><CardImage cardId={card} sizes={SMALL} />{kind === "target" && <Target n={n} />}</span>}
+    {kind === "effect" && <Sign color={BLUE} className="fx-declare"><Zap /></Sign>}
   </div>
 );
 

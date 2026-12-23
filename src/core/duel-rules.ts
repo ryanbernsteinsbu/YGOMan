@@ -28,6 +28,9 @@ export const slotKeys = (board: DuelBoard, seat: Seat, both = false) => [
 export const boardFor = (board: DuelBoard, formats: string[]): DuelBoard =>
   (formats.length && formats.every((f) => board.classic.includes(f)) ? { ...board, slots: board.slots.filter((slot) => !slot.shared), drawsFirst: true } : board);
 
+/** The format whose card texts everyone reads: the decks' own, if it is the same one. */
+export const eraOf = (formats: string[]) => (formats.length && formats.every((f) => f === formats[0]) ? formats[0] : null);
+
 export interface DuelCard {
   /** Which physical card this is. Shuffling gives new numbers, so nobody can follow a card through a shuffle. */
   uid: number;
@@ -44,7 +47,7 @@ export interface DuelCard {
   stats?: (number | null)[];
 }
 /** Something to see or hear once, when its line arrives. `at` and `to` are places. */
-export type Effect = { do: "target"; at: string; uids: number[] } | { do: "effect" | "shuffle"; at: string } | { do: "attack"; at: string; to: string | null } | { do: "draw" | "thinking" | "ok" };
+export type Effect = { do: "target"; at: string; uids: number[] } | { do: "effect" | "shuffle"; at: string } | { do: "attack"; at: string; to: string | null } | { do: "draw" | "activate" | "thinking" | "ok" };
 
 export interface LogEntry {
   n: number;
@@ -96,7 +99,10 @@ export const DuelMove = z.discriminatedUnion("do", [
   /** Whoever may choose says if they go first. */
   z.object({ do: z.literal("first"), first: z.boolean() }),
   z.object({ do: z.literal("draw"), n: Many }),
-  /** `to` is a pile's name, which means the owner's, or the key of a zone. `at` is where in the pile, or in an occupied zone. */
+  /**
+   * `to` is a pile's name, which means the owner's, or the key of a zone. `at` is where in the pile, or in an occupied zone.
+   * `show` also holds the cards up for the opponent. Cards taken from the deck to the hand are named in the log unless it is false.
+   */
   z.object({
     do: z.literal("move"), uids: z.array(Uid).min(1).max(200), to: Place, at: z.enum(["top", "bottom", "shuffle", "over", "under"]).optional(),
     up: z.boolean().optional(), turned: z.boolean().optional(), show: z.boolean().optional(),
@@ -258,7 +264,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
   }
 
   /** Moves cards to a pile or zone and tells who may know about it. */
-  function moveCards(uids: number[], to: string, how: Pick<MoveOf<"move">, "at" | "up" | "turned" | "show">, text?: string) {
+  function moveCards(uids: number[], to: string, how: Pick<MoveOf<"move">, "at" | "up" | "turned" | "show">, text?: string, effect?: Effect) {
     const cards = uids.map((uid) => find(s, uid));
     const from = [...new Set(cards.map((c) => nameOf(c.key)))].join(" and ");
     const before = uids.every(seenByAll);
@@ -274,12 +280,16 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
     const after = uids.every((uid) => !Object.values(s.zones).some((z) => z.some((x) => x.uid === uid)) || seenByAll(uid));
     if (pile && how.at === "shuffle") for (const owner of new Set(cards.map((c) => c.card.owner))) s.zones[keyOf(owner, pile)] = mix(s, s.zones[keyOf(owner, pile)], random);
     const ids = cards.map((c) => c.card.id);
-    const target = !pile ? `the ${nameOf(to)}`
-      : pile === "hand" ? "the hand" : pile === "deck" ? { top: "the top of the ", bottom: "the bottom of the ", shuffle: "the " }[(how.at ?? "top") as string] + `${board.piles.deck.name}${how.at === "shuffle" ? " and shuffles" : ""}`
-        : `the ${board.piles[pile].name}${how.up === false && pile === "banished" ? ", face-down" : how.up && pile === "extra" ? ", face-up" : ""}`;
-    log(text ?? `moves % from the ${from} to ${target}`, {
-      ...known(ids, before || after || Boolean(how.show)),
-      effect: pile === "hand" ? { do: "draw" } : pile && how.at === "shuffle" ? { do: "shuffle", at: keyOf(cards[0].card.owner, pile) } : undefined,
+    const allFrom = (name: Pile) => cards.every((c) => c.pile === name);
+    const what = pile === "banished" ? `banishes % from the ${from}${how.up === false ? ", face-down" : ""}`
+      : pile === "hand" ? `adds % from the ${from} to the hand`
+        : pile === "grave" ? `${allFrom("banished") ? "returns" : "sends"} % from the ${from} to the ${board.piles.grave.name}`
+          : pile === "deck" ? `${allFrom("deck") ? "moves" : "returns"} % from the ${from} to ${{ top: "the top of the ", bottom: "the bottom of the ", shuffle: "the " }[(how.at ?? "top") as string]}${board.piles.deck.name}${how.at === "shuffle" ? " and shuffles" : ""}`
+            : pile === "extra" ? `${allFrom("extra") ? "moves" : "returns"} % from the ${from} to the ${board.piles.extra.name}${how.up ? ", face-up" : ""}` : `moves % from the ${from} to the ${nameOf(to)}`;
+    const searched = text === undefined && pile === "hand" && allFrom("deck") && how.show !== false;
+    log(text ?? what, {
+      ...known(ids, before || after || searched || Boolean(how.show)),
+      effect: effect ?? (pile === "hand" ? { do: "draw" } : pile && how.at === "shuffle" ? { do: "shuffle", at: keyOf(cards[0].card.owner, pile) } : undefined),
     });
     if (how.show) reveal(ids);
   }
@@ -306,8 +316,8 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       const { slot, side } = slotOf(move.to);
       if (!play?.slots.includes(slot.kind)) throw new UserError("That card can't go there this way. Use Move.");
       if (side !== seat) throw new UserError("Put it on your own side.");
-      findMine(s, move.uid, seat);
-      moveCards([move.uid], move.to, { at: move.at, up: play.up, turned: play.turned }, play.log);
+      const { key, pile } = findMine(s, move.uid, seat);
+      moveCards([move.uid], move.to, { at: move.at, up: play.up, turned: play.turned }, `${play.log}${pile && pile !== "hand" ? ` from the ${nameOf(key)}` : ""}`, play.activates ? { do: "activate" } : undefined);
       break;
     }
     case "top":
@@ -334,7 +344,8 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       if (move.up !== undefined) card.up = move.up;
       if (move.turned !== undefined && board.turns.includes(slot.kind)) card.turned = move.turned;
       const position = board.turns.includes(slot.kind) ? board.positions[Number(card.turned)] : null;
-      log(before && !card.up ? "Sets %" : before === card.up ? `changes % to ${position}` : `flips % face-up${position ? ` in ${position}` : ""}`, known([card.id], before || card.up));
+      const activated = !position && !before && card.up;
+      log(before && !card.up ? "Sets %" : before === card.up ? `changes % to ${position}` : `flips % face-up${position ? ` in ${position}` : " and activates it"}`, { ...known([card.id], before || card.up), effect: activated ? { do: "activate" } : undefined });
       break;
     }
     case "shuffle": {
@@ -400,6 +411,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
     case "effect": {
       const { key, card, pile } = findMine(s, move.uid, seat);
       if (pile === "deck") throw new UserError("Cards in a deck have no effect to declare.");
+      if (!card.up && pile !== "hand") throw new UserError("Turn that card face-up first.");
       log("declares the effect of %", { ids: [card.id], effect: { do: "effect", at: key } }); // everyone may see it now, a hand trap for example
       break;
     }
@@ -407,6 +419,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       const attacker = findMine(s, move.uid, seat);
       const target = move.target === null ? null : find(s, move.target);
       if (attacker.pile || target?.pile) throw new UserError("Only cards in play can fight.");
+      if (target && !board.turns.includes(slotOf(target.key).slot.kind)) throw new UserError("Only monsters can be attacked.");
       log(target === null ? "attacks directly with %" : seenByAll(target.card.uid) ? "attacks with %, target: %" : "attacks a face-down card with %",
         { ids: [attacker.card.id, ...(target && seenByAll(target.card.uid) ? [target.card.id] : [])], effect: { do: "attack", at: attacker.key, to: target?.key ?? null } });
       break;

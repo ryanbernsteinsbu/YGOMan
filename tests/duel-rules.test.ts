@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { boardFor, canSee, type DuelMove, type DuelState, duelView, keyOf, playDuel, type Seat, slotKeys, startDuel } from "@/core/duel-rules";
+import { flightsBetween } from "@/app/duel/[token]/flights";
 import { getGame } from "@/games";
 
 const board = getGame("ygo").duel!;
@@ -217,4 +218,64 @@ test("thousands of random moves never lose or copy a card", () => {
     expect(Object.entries(s.zones).filter(([key, cards]) => key.includes(":") && cards.some((c) => String(c.by) !== key[0]))).toEqual([]);
   }
   expect(done).toBeGreaterThan(1000);
+});
+
+test("only face-up cards and cards in a hand declare effects, and only monsters are attacked", () => {
+  const g = game();
+  const [monster, trap] = [g.hand(0, 0), g.hand(0, 1)];
+  g.act(0, { do: "play", uid: monster, play: play("Set"), to: "0:m1" });
+  g.act(0, { do: "move", uids: [trap], to: "0:s1", up: false });
+  for (const uid of [monster, trap]) expect(() => g.act(0, { do: "effect", uid })).toThrow("face-up first");
+  g.act(1, { do: "move", uids: [g.hand(1)], to: "1:m1" });
+  const attacker = g.at("1:m1")[0].uid;
+  expect(() => g.act(1, { do: "attack", uid: attacker, target: trap })).toThrow("Only monsters");
+  g.act(1, { do: "attack", uid: attacker, target: monster }); // a face-down monster can be attacked
+  g.act(0, { do: "pose", uid: trap, up: true });
+  expect(g.last()).toMatchObject({ text: "flips % face-up and activates it", effect: { do: "activate" } });
+  g.act(0, { do: "effect", uid: trap });
+  g.act(0, { do: "play", uid: g.hand(0), play: play("Activate"), to: "0:s2" });
+  expect(g.last()).toMatchObject({ text: "activates %", effect: { do: "activate" } });
+});
+
+test("the log says which card went where, to whoever may know", () => {
+  const g = game();
+  const seen = () => duelView(g.s, [1], 0).log.at(-1)!;
+  let { uid } = g.at("0:hand")[0];
+  const { id } = g.at("0:hand")[0];
+  const go = (to: string, more = {}) => { g.act(0, { do: "move", uids: [uid], to, ...more }); return [seen().text, seen().ids]; };
+  expect(go("grave")).toEqual(["sends % from the hand to the Graveyard", [id]]);
+  expect(go("banished")).toEqual(["banishes % from the Graveyard", [id]]);
+  expect(go("grave")).toEqual(["returns % from the Banished pile to the Graveyard", [id]]);
+  expect(go("hand")).toEqual(["adds % from the Graveyard to the hand", [id]]);
+  expect(go("deck", { at: "bottom" })).toEqual(["returns % from the hand to the bottom of the Deck", undefined]);
+  g.act(0, { do: "look", n: null });
+  expect(go("hand")).toEqual(["adds % from the Deck to the hand", [id]]); // a searched card is named
+  expect(g.s.shown).toBeNull();
+  expect(go("deck", { at: "top" })[1]).toBeUndefined();
+  expect(go("hand", { show: false })).toEqual(["adds % from the Deck to the hand", undefined]);
+  go("grave");
+  g.act(0, { do: "play", uid, play: play("Special Summon in ATK"), to: "0:m1" });
+  expect(seen()).toMatchObject({ text: "Special Summons % in Attack Position from the Graveyard", ids: [id] });
+  uid = g.at("0:deck")[0].uid;
+  g.act(0, { do: "draw", n: 1 });
+  expect(seen()).toMatchObject({ text: "draws %", count: 1 }); // a drawn card is not
+  expect(seen().ids).toBeUndefined();
+});
+
+test("cards are followed from place to place, also through piles nobody sees into", () => {
+  const g = game();
+  const zones = (seats: Seat[]) => duelView(g.s, seats, 0).zones;
+  /** What the opponent, who sees least, can follow. */
+  const during = (move: DuelMove) => { const before = zones([1]); g.act(0, move); return flightsBetween(before, zones([1])).map(({ from, to, id }) => [from, to, id !== null]); };
+  expect(during({ do: "draw", n: 2 })).toEqual([["0:deck", "0:hand", false], ["0:deck", "0:hand", false]]);
+  expect(during({ do: "move", uids: [g.hand(0)], to: "grave" })).toEqual([["0:hand", "0:grave", true]]);
+  expect(during({ do: "move", uids: [g.hand(0)], to: "deck", at: "shuffle" })).toEqual([["0:hand", "0:deck", false]]);
+  expect(during({ do: "top", n: 1, to: "grave", up: true })).toEqual([["0:deck", "0:grave", true]]);
+  expect(during({ do: "move", uids: [g.at("0:extra")[0].uid], to: "0:m1" })).toEqual([["0:extra", "0:m1", true]]);
+  expect(during({ do: "shuffle", pile: "hand" })).toEqual([]);
+  expect(during({ do: "token", id: 7, to: "0:m2", turned: false, stats: [] })).toEqual([]);
+  expect(during({ do: "move", uids: [g.at("0:m2")[0].uid], to: "grave" })).toEqual([]);
+  const mine = zones([0]);
+  g.act(0, { do: "look", n: null });
+  expect(flightsBetween(mine, zones([0]))).toEqual([]);
 });

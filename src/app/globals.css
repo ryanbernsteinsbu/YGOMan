@@ -67,7 +67,7 @@ html[data-theme="dark"] { color-scheme: dark; }
 /* The duel table. Each plays once and ends invisible, so nothing has to take it away. */
 .fx-declare { animation: fx-declare 1s ease-out both; }
 .fx-ring { animation: fx-ring 0.45s ease-out 0.08s 2 both; }
-.fx-target { animation: fx-declare 1.2s ease-out both; }
+.fx-target { animation: fx-target 1.6s ease-out both; }
 .fx-fade { animation: fx-fade 2.2s ease-out both; }
 .fx-strike { animation: fx-strike 2.2s ease-in-out both; }
 .fx-riffle { animation: fx-riffle 0.7s ease-in-out both; }
@@ -76,6 +76,7 @@ html[data-theme="dark"] { color-scheme: dark; }
 .fx-roll { animation: fx-roll 1.5s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
 @keyframes fx-roll { from { transform: translateY(-3rem) rotateX(calc(var(--x) + 1080deg)) rotateY(calc(var(--y) - 720deg)); } to { transform: rotateX(var(--x)) rotateY(var(--y)); } }
 @keyframes fx-declare { 0% { opacity: 0; transform: scale(0.6); } 12% { opacity: 1; transform: scale(1.5); } 20%, 80% { opacity: 1; transform: scale(1.35); } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes fx-target { 0% { opacity: 0; transform: scale(1.5); } 15% { opacity: 1; transform: scale(0.97); } 22%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
 @keyframes fx-ring { from { opacity: 0.9; transform: scale(0.5); } to { opacity: 0; transform: scale(2.4); } }
 @keyframes fx-fade { 0%, 100% { opacity: 0; } 10%, 75% { opacity: 1; } }
 @keyframes fx-strike { 0% { opacity: 0; transform: scale(0.5); } 15% { opacity: 1; transform: scale(1.3); } 45%, 80% { opacity: 1; transform: translate(var(--dx), var(--dy)); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }

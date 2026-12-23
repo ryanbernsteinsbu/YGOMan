@@ -6,8 +6,8 @@ import type { Cards } from "@/core/deck-rules";
 import type { SeenEntry } from "@/core/duel-rules";
 
 /** What a player says without words. Thinking stays until they are done, and each OK shows once. */
-export const Signal = ({ thinking, ok }: { thinking: boolean; ok: number | null }) => (thinking ? <Hourglass aria-label="Thinking" className="size-10 shrink-0 animate-pulse text-accent" />
-  : ok !== null && <ThumbsUp key={ok} aria-label="OK" className="fx-ok h-10 shrink-0 text-accent" />);
+export const Signal = ({ thinking, ok }: { thinking: boolean; ok: number | null }) => (thinking ? <Hourglass aria-label="Thinking" className="size-10 shrink-0 animate-pulse rounded-full bg-panel p-1 text-[#d08700] ring-2 ring-current" />
+  : ok !== null && <ThumbsUp key={ok} aria-label="OK" className="fx-ok h-10 shrink-0 rounded-full bg-panel p-1 text-[#1f9d4c] ring-2 ring-current" />);
 
 /** One player's name, life points and what they are signalling. */
 export function PlayerBox({ name, wins, online, life, lifeName, active, thinking, ok, canChange, onLife }: {
@@ -17,10 +17,11 @@ export function PlayerBox({ name, wins, online, life, lifeName, active, thinking
   const n = Math.abs(Math.trunc(Number(amount))) || 0;
   const change = (by: number) => { onLife(by); setAmount(""); };
   return (
-    <section aria-label={name} className={`panel p-2.5 ${active ? "border-accent" : ""}`}>
+    <div className="relative flex items-center gap-2">
+    <span role="status" className="z-30 flex shrink-0 empty:hidden lg:absolute lg:right-full lg:mr-3"><Signal thinking={thinking} ok={ok} /></span>
+    <section aria-label={name} className={`panel min-w-0 flex-1 p-2.5 ${active ? "border-accent" : ""}`}>
       <div className="flex min-h-10 items-center gap-2">
         <h2 className="min-w-0 truncate font-semibold">{name}<span className="text-xs font-normal text-muted">{wins > 0 && ` · ${wins} won`}{!online && " · Away"}</span></h2>
-        <span role="status" className="flex shrink-0"><Signal thinking={thinking} ok={ok} /></span>
         <p className="ml-auto shrink-0 text-2xl font-bold tabular-nums" aria-label={`${life} ${lifeName}`}>{life}<span className="ml-1 text-xs font-normal text-muted">{lifeName}</span></p>
       </div>
       {canChange && (
@@ -32,6 +33,7 @@ export function PlayerBox({ name, wins, online, life, lifeName, active, thinking
         </form>
       )}
     </section>
+    </div>
   );
 }
 

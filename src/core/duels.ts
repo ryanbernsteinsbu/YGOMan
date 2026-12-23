@@ -10,7 +10,7 @@ import { cardsForFormat, getDeck, loadDeckCards } from "./decks";
 import { cubeParts } from "./draft-rules";
 import { boardFor, DuelMove, type DuelState, duelView, playDuel, type Seat, startDuel, type TableView } from "./duel-rules";
 import { UserError } from "./errors";
-import { friendIds } from "./friends";
+import { friendIds, markOnline } from "./friends";
 import type { Step } from "./replay-rules";
 import { addStep, endReplay, startReplay } from "./replays";
 
@@ -34,8 +34,8 @@ export const DuelAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("leave") }),
   z.object({ type: z.literal("invite"), userId: z.string() }),
   z.object({ type: z.literal("deck"), deck: z.number().int().positive() }),
-  /** Swaps one card of the side deck for one of the main or extra deck, so no part of the deck changes size. */
-  z.object({ type: z.literal("side"), into: z.number().int().positive(), out: z.number().int().positive() }),
+  /** Swaps cards of the side deck for as many of the main and extra deck, so no part of the deck changes size. */
+  z.object({ type: z.literal("side"), into: z.array(z.number().int().positive()).min(1).max(100), out: z.array(z.number().int().positive()).min(1).max(100) }),
   z.object({ type: z.literal("ready"), ready: z.boolean() }),
   z.object({ type: z.literal("move"), as: z.union([z.literal(0), z.literal(1)]), move: DuelMove }),
   z.object({ type: z.literal("again") }),
@@ -161,10 +161,19 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
     case "side": {
       const { deck } = playersOnly(); waitingOnly();
       const side = getGame(row.game).deck.zones.find((z) => z.any)?.id ?? "";
-      const home = (await loadDeckCards(tx, [action.into]))[action.into]?.zone ?? "";
-      const at = { side: deck?.zones[side]?.indexOf(action.into) ?? -1, home: deck?.zones[home]?.indexOf(action.out) ?? -1 };
-      if (!deck || at.side < 0 || at.home < 0) throw new UserError("Swap a side deck card for one that it can take the place of.");
-      const zones = { ...deck.zones, [side]: deck.zones[side].with(at.side, action.out), [home]: deck.zones[home].with(at.home, action.into) };
+      const cards = await loadDeckCards(tx, [...action.into, ...action.out]);
+      const homeOf = (id: number) => cards[id]?.zone ?? "";
+      const leaving = Map.groupBy(action.out, homeOf);
+      const zones = { ...deck?.zones };
+      for (const id of action.into) {
+        const home = homeOf(id);
+        const out = leaving.get(home)?.shift() ?? -1;
+        const at = { side: zones[side]?.indexOf(id) ?? -1, home: zones[home]?.indexOf(out) ?? -1 };
+        if (at.side < 0 || at.home < 0) throw new UserError("Swap side deck cards for ones that they can take the place of.");
+        zones[side] = zones[side].with(at.side, out);
+        zones[home] = zones[home].with(at.home, id);
+      }
+      if (!deck || action.into.length !== action.out.length) throw new UserError("Choose as many side deck cards as cards they take the place of.");
       await save({ players: withMine({ deck: { ...deck, zones }, ready: false }) });
       return;
     }
@@ -215,6 +224,7 @@ export async function pollDuel(db: Db, me: DuelViewer | null, token: string, kno
   if (me && ids.includes(me.id) && now - (head.seen[me.id] ?? 0) >= SEEN_EVERY_MS) {
     head.seen[me.id] = now;
     await db.update(duel).set({ seen: sql`${duel.seen} || ${JSON.stringify({ [me.id]: now })}::jsonb` }).where(eq(duel.token, token));
+    await markOnline(db, me.id);
   }
   const online = ids.map((id) => now - (head.seen[id] ?? 0) < AWAY_MS);
   if (`${head.version}.${online.map(Number).join("")}` === known) return "same";

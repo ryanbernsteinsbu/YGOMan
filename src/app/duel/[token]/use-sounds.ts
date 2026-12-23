@@ -43,6 +43,7 @@ const DRAW_SILENCE = 0.1; // seconds before it can be heard
 export const SOUNDS: Partial<Record<Effect["do"], (audio: Audio) => void>> = {
   shuffle: (a) => { for (let i = 0; i < 7; i++) air(a, i * 0.07, 0.1, 350, 1300 + (i % 3) * 200, 0.22, 0.35); },
   effect: (a) => { [523, 784, 1047, 1568].forEach((pitch, i) => tone(a, i * 0.07, 0.45, pitch, 0.13, "triangle")); },
+  activate: (a) => { air(a, 0, 0.35, 500, 3000, 0.12, 0.6); tone(a, 0.12, 0.6, 392, 0.12, "triangle", 784); tone(a, 0.3, 0.6, 1175, 0.09); },
   attack: (a) => { air(a, 0, 0.25, 200, 1000, 0.2); tone(a, 0.18, 0.3, 160, 0.14, "triangle", 45); },
   thinking: (a) => { tone(a, 0, 0.22, 330, 0.2); tone(a, 0.2, 0.35, 262, 0.2); },
   ok: (a) => { tone(a, 0, 0.14, 659, 0.18); tone(a, 0.12, 0.3, 988, 0.18); },
