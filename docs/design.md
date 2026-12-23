@@ -1,12 +1,12 @@
 # Card collection manager: design
 
-Status, 2026-12-23: steps 1 to 4 of the build order are done. The deckbuilder is next and still to be agreed.
+Status, 2026-12-23: steps 1 to 5 of the build order are done. Next is deployment.
 
 ## Scope
 
 About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 
-**In the first version:** accounts, friend codes, card catalogue, collection, locations, loans, decks with availability, several YGO formats and banlists.
+**In the first version:** accounts, friend codes, card catalogue, collection, locations, loans, and a deckbuilder with several YGO formats.
 
 **Not now:**
 - Scanner. The owner plans to train an image model later. See "Adding cards".
@@ -14,8 +14,7 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 - Non-English cards.
 - Master Duel.
 - CSV import. Nobody has an existing list.
-
-**Still open:** the deckbuilder's features and screens. Only its data model is settled here.
+- Comparing a deck with the collection. See "Deck availability".
 
 ## Main ideas
 
@@ -34,17 +33,15 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 | `location` | user, parent location, name, hidden |
 | `copy` | printing, finish, condition, owner, holder, location, hidden |
 | `loan` | copy, borrower, status, due date, where it goes back to |
-| `deck` (planned) | user, game, format, name, status (idea, built), shared |
-| `deck_entry` (planned) | deck, zone, card, quantity |
-| `deck_copy` (planned) | deck, copy. A copy can be in at most one built deck |
-| `restriction_list` (planned) | game, name, effective date, source |
-| `restriction_entry` (planned) | list, card, max copies or points |
+| `deck` | user, game, name, notes, shared, version, and one JSON document with the format, point cap, cards in order and flags |
 
 Notes:
 - `variant` is the rarity. `finish` is the edition in Yu-Gi-Oh and foil or normal in Magic. TCGplayer uses the same split for every game.
 - A loan covers one physical card, so part of a pile can come back first.
 - `copy key` identifies cards that share a copy limit. In Yu-Gi-Oh, "Harpie Lady 1" counts as "Harpie Lady".
-- Deck entries point at cards, not printings, so any printing you own satisfies them.
+- Decks hold cards, not printings, so any printing you own satisfies them.
+- `card.formats` says how each format treats a card: copies allowed, points, and a note. A format that is missing doesn't allow the card.
+- A card whose text changed can have several rows with one `family`: today's version, plus the old ones some format still plays. The collection only uses today's.
 
 ## Friends and privacy
 
@@ -53,8 +50,8 @@ Notes:
 - Code lookups are rate limited.
 - Friendships are pairwise. Friends of friends see nothing.
 - Friends can see your cards. Only you can edit them or approve loans.
-- Cards and whole locations can be hidden. Hidden cards are also left out of friends' deck availability.
-- Decks are private unless shared. A friend's copy in a private deck shows only as "in use".
+- Cards and whole locations can be hidden.
+- Decks are private unless shared. Friends can then look, but not edit.
 - Removing a friend hides both collections, but open loans stay visible to both people until closed.
 - Every read of another user's data goes through one server-side visibility check, with tests for strangers, pending requests, friends, former friends and hidden cards.
 - Sign-in is with Google only. Keeping the Google project in Testing mode limits it to listed addresses. Anyone who does get in still sees nothing without an accepted friend request.
@@ -69,41 +66,33 @@ Notes:
 - Your cards, borrowed cards and history are separate lists with their own pages.
 - The server and database work in UTC. A due date is a plain calendar day, and the browser decides in local time whether it has passed.
 
-## Deck availability
+## Deckbuilder
 
-For each card, copies are sorted into:
+- Decks are plans. Building one never reads the collection.
+- Adding a card is refused if it is forbidden, not in the format, at its copy limit across all zones, or its zone is full. Points only warn.
+- A deck can still break rules after an import, a format change or a new banlist. Every card stays, is marked in red, and can be moved or removed.
+- Changing format swaps each card for the version that format plays.
+- Every change saves the whole deck after half a second. The version number stops two open tabs from overwriting each other.
+- Undo keeps whole decks in memory until the page closes. It covers cards, order, flags, format and imports, not the name or notes.
+- Leaving an illegal or unsaved deck asks first. Browsers don't let a page stop their own Back button.
+- `src/core/deck-rules.ts` holds the rules. It runs in the browser and knows no game.
+- The mouse adds, removes and drags. Touch and keyboard do the same through the card's details window.
 
-1. In this deck
-2. Mine and free
-3. Mine, but in another built deck
-4. Mine, but lent out
-5. A friend's and free (borrowable)
-6. A friend's, but in use
-7. Missing
+## Deck availability (later)
+
+A separate view will compare a deck with what you and your friends own, sorting copies into:
+
+1. Mine and free
+2. Mine, but lent out
+3. A friend's and free (borrowable)
+4. A friend's, but in use
+5. Missing
 
 ## Game modules (open/closed)
 
 Adding a game means adding one folder and one line in the registry. Core code, core tables and existing games do not change.
 
-The module covers what is built today; see `src/games/types.ts`. The deckbuilder will add zones, formats, search filters and deck file formats, along these lines:
-
-```ts
-interface FormatDef<Attrs> {
-  id: string;
-  name: string;
-  rules: DeckRule<Attrs>[];
-}
-
-type DeckRule<Attrs> = (deck: DeckView<Attrs>, ctx: RuleContext) => Violation[];
-```
-
-A format is a list of small rules, so a new format is a new combination and not a new branch in existing code:
-
-- `zoneSize(zone, min, max)`
-- `copyLimit(max)`
-- `restrictionList(listId)`
-- `pointCap(listId, cap)`
-- `cardPool(predicate)`
+See `GameModule` in `src/games/types.ts`. Everything the deckbuilder shows comes from the module's `deck` settings, which are plain data: formats, zones and their sizes, card groups and colours, search filters and when they appear, flags, and hand size. What a format allows is stored on each card at import, so a new format is new data and not new code.
 
 ### Check against Magic
 
@@ -112,9 +101,10 @@ A format is a list of small rules, so a new format is a new combination and not 
 | Foil and nonfoil under one collector number | `finish` |
 | Many printings of one card | `card` and `printing` |
 | Two-faced and split cards | `attributes` |
-| Per-format legality | `cardPool`, `restrictionList` |
-| Four copies, but unlimited basic lands | Magic's own copy rule |
-| Commander zone, single copies, colour identity | a zone and Magic-specific rules |
+| Per-format legality | `card.formats` |
+| Four copies, but unlimited basic lands | a high limit on basic lands in `card.formats` |
+| Commander zone, single copies | a zone, and limits of 1 |
+| Zone sizes that differ by format, colour identity | **not covered yet**: zone sizes would move into the format, and colour identity needs a rule hook |
 
 ### Keeping it honest
 
@@ -124,16 +114,18 @@ A format is a list of small rules, so a new format is a new combination and not 
 
 ## Yu-Gi-Oh formats
 
-| Format | Type | Data source |
+| Format | What it is | Data source |
 |---|---|---|
-| TCG, OCG, GOAT | copy limits | YGOPRODeck API |
-| Traditional, World, Speed Duel | copy limits | ProjectIgnis LFLists on GitHub (no licence stated) |
-| Genesys | points, no Link or Pendulum monsters | YGOPRODeck API, which returns points when asked for the Genesys format |
-| Edison | March 2010 list plus card pool | pool in YGOPRODeck API; list needs a one-time import |
-| House lists | copy limits or points | made in the app, or an uploaded `.lflist.conf` file |
+| TCG, OCG | today's banlists | YGOPRODeck API |
+| Genesys | points, 3 copies, no Link or Pendulum monsters | YGOPRODeck API |
+| Edison | March 2010 list and card pool | pool from YGOPRODeck; list from Yugipedia, kept in `edison.ts` because it never changes |
+| GOAT | April 2005 list and card pool | ProjectIgnis LFLists |
 
-- Genesys caps vary by event and default to 100 points, so the cap is a deck setting.
-- Lists are stored by date, so a deck can be checked against an older list.
+- The latest list applies to every deck after the next import.
+- The Genesys cap starts at 100 points and is a deck setting, because events differ.
+- Old card texts come from EDOPro's databases (ProjectIgnis BabelCDB). GOAT's list names the exact versions it plays.
+- edisonformat.com lists 36 cards that worked differently in Edison. 13 have an old text to show. The other 23 show today's text with a note.
+- Old versions export under EDOPro's own passcodes, which other programs may not know.
 
 ## Card data
 
@@ -152,7 +144,7 @@ A format is a list of small rules, so a new format is a new combination and not 
 
 The future scanner only has to produce the same search results to fit in.
 
-`CardSearch` and `CardViewer` in `src/components/` are shared: the screen using them decides what picking a card does and which actions the viewer shows. The deckbuilder should use both.
+`CardSearch` and `CardViewer` in `src/components/` are shared: the screen using them decides what picking a card does and which actions the viewer shows.
 
 Note for the future model: artwork identifies the *card*, but not which *printing* it is, since reprints often share art. The scanner will also need the set code, or a tap to choose.
 
@@ -163,7 +155,7 @@ Note for the future model: artwork identifies the *card*, but not which *printin
 - The selected rows, or everything the filters match, can be saved as YDK or copied as YDKE.
 - `free` is how many copies can really move: not lent, promised, or already asked for.
 
-Deck list formats belong to the game module (`listFormats`, `zoneOf`), so Magic can bring its own. The deckbuilder should use the same ones.
+Deck list formats belong to the game module (`listFormats`, `zoneOf`), so Magic can bring its own. The deckbuilder uses the same ones.
 
 ## Stack
 
@@ -187,8 +179,7 @@ src/app/          pages and API
 2. Game module interface, YGO catalogue import, image cache
 3. Collection, locations, quick entry
 4. Loans
-5. **Stop and agree the deckbuilder**
-6. Decks, formats, banlists, availability
-7. Deployment to the cloud server
+5. Deckbuilder, formats and banlists
+6. Deployment to the cloud server
 
-Later: scanner, Magic, CSV, shopping lists, wishlists and trades, collection value.
+Later: deck availability, scanner, Magic, CSV, shopping lists, wishlists and trades, collection value.

@@ -34,7 +34,7 @@ After pulling changes, run `npm run migrate` and `npm run import -- ygo` again.
 |---|---|
 | `npm test` | Tests, against a throwaway Postgres |
 | `npm run typecheck` / `npm run lint` | Code checks |
-| `npm run import -- ygo` | Update cards and prices. Sources are asked at most once every 20 hours |
+| `npm run import -- ygo` | Update cards, prices and banlists. Sources are asked at most once every 20 hours |
 | `npx drizzle-kit generate` | Create a migration after changing `src/db/schema.ts` |
 
 ## Adding a game
@@ -46,4 +46,4 @@ Nothing else should need to change; a lint rule stops other code from importing 
 
 ## Data sources
 
-Card details and images: [YGOPRODeck](https://ygoprodeck.com/api-guide/). Printings, codes and prices: TCGplayer, through [TCGCSV](https://tcgcsv.com/). Images are saved to `.data/images` the first time they are viewed.
+Card details, images, current banlists and Genesys points: [YGOPRODeck](https://ygoprodeck.com/api-guide/). The GOAT list and old card texts: [ProjectIgnis](https://github.com/ProjectIgnis). The Edison list: [Yugipedia](https://yugipedia.com/wiki/March_2010_Lists_(TCG)) and [edisonformat.com](https://www.edisonformat.com/functional-errata.html). Printings, codes and prices: TCGplayer, through [TCGCSV](https://tcgcsv.com/). Images are saved to `.data/images` the first time they are viewed.
