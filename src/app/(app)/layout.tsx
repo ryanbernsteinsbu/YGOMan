@@ -11,12 +11,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <>
       <header className="border-b border-line">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
+        <div className="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
           <Nav badges={{ "/friends": incoming.length, "/loans": requests }} />
           <div className="flex items-center gap-3 text-sm"><span className="text-muted">{me.name}</span><SignOut /></div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
+      <main className="mx-auto max-w-[90rem] px-4 py-8">{children}</main>
     </>
   );
 }

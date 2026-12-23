@@ -1,65 +1,53 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/core/auth";
-import { listCollection, listLocations } from "@/core/collection";
+import { listCollection, listLocations, listVisibleLocations, PAGE_SIZE } from "@/core/collection";
+import { type FilterParams, toFilter } from "@/core/filter-params";
 import { listFriends } from "@/core/friends";
 import { db } from "@/db";
-import { CollectionList } from "./collection-list";
+import { games } from "@/games";
+import { CollectionTable } from "./collection-table";
 
 export const metadata: Metadata = { title: "Collection" };
 
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
-const positive = (v: string | undefined) => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 1e6 ? n : undefined; };
-
 export default async function Collection({ searchParams }: PageProps<"/collection">) {
   const me = await requireUser();
-  const params = await searchParams;
-  const query = one(params.q);
-  const who = one(params.owner) ?? me.id;
-  const locationId = positive(one(params.location));
-  const page = positive(one(params.page)) ?? 1;
-  const [{ rows, hasMore }, locations, { friends }] = await Promise.all([
-    listCollection(db, me.id, { query, ownerId: who === "all" ? undefined : who, locationId, page }),
+  const params: FilterParams = Object.fromEntries(
+    Object.entries(await searchParams).flatMap(([key, value]) => (typeof value === "string" && value ? [[key, value]] : [])),
+  );
+  const filter = toFilter(params, me.id);
+  const [{ rows, entries, cards }, myLocations, locations, { friends }] = await Promise.all([
+    listCollection(db, me.id, filter),
     listLocations(db, me.id),
+    listVisibleLocations(db, me.id),
     listFriends(db, me.id),
   ]);
-  const pageLink = (n: number) => ({ pathname: "/collection", query: { ...(query && { q: query }), owner: who, ...(locationId && { location: locationId }), page: n } });
-  const filtered = Boolean(query || locationId || who !== me.id);
+  const page = filter.page ?? 1;
+  const pages = Math.ceil(entries / PAGE_SIZE);
+  const pageLink = (n: number) => ({ pathname: "/collection", query: { ...params, page: n } });
 
   return (
     <>
-      <h1>Collection</h1>
-      <form className="mt-5 grid items-end gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
-        <label className="label">Name or set code<input type="search" name="q" defaultValue={query} className="field w-full" /></label>
-        <label className="label">Owner
-          <select name="owner" defaultValue={who} className="field">
-            <option value={me.id}>Me</option>
-            <option value="all">Everyone</option>
-            {friends.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select>
-        </label>
-        <label className="label">My location
-          <select name="location" defaultValue={locationId ?? ""} className="field">
-            <option value="">Anywhere</option>
-            {locations.map((l) => <option key={l.id} value={l.id}>{l.path}</option>)}
-          </select>
-        </label>
-        <button className="btn">Show cards</button>
-      </form>
-
-      {rows.length
-        ? <CollectionList rows={rows} me={me.id} locations={locations} />
-        : (
-          <div className="panel mt-6 p-8 text-center">
-            <p className="font-medium">{filtered ? "No cards match." : "You haven't added any cards yet."}</p>
-            <p className="mt-3"><Link className={filtered ? "btn" : "btn-main"} href={filtered ? "/collection" : "/add"}>{filtered ? "Clear filters" : "Add your first cards"}</Link></p>
-          </div>
-        )}
-      {(page > 1 || hasMore) && (
-        <nav aria-label="Pages" className="mt-5 flex items-center justify-center gap-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1>Collection</h1>
+        <Link className="btn-main" href="/add">Add cards</Link>
+      </div>
+      <CollectionTable
+        rows={rows}
+        entries={entries}
+        cards={cards}
+        params={params}
+        me={me.id}
+        friends={friends}
+        myLocations={myLocations}
+        locations={locations}
+        formats={games.flatMap((g) => g.listFormats.map(({ id, name, extension }) => ({ game: g.id, id, name, extension })))}
+      />
+      {(pages > 1 || page > 1) && (
+        <nav aria-label="Pages" className="mt-4 flex items-center justify-center gap-3 text-sm">
           {page > 1 && <Link className="btn" href={pageLink(page - 1)}>Previous</Link>}
-          <span className="text-muted">Page {page}</span>
-          {hasMore && <Link className="btn" href={pageLink(page + 1)}>Next</Link>}
+          <span className="text-muted tabular-nums">Page {page} of {Math.max(pages, 1)}</span>
+          {page < pages && <Link className="btn" href={pageLink(page + 1)}>Next</Link>}
         </nav>
       )}
     </>
