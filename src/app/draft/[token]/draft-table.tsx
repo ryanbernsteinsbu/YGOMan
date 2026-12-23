@@ -77,7 +77,7 @@ export function DraftTable({ token, draft: { view, cards, received }, game, list
       {view.status === "done"
         ? <Finished token={token} lists={lists} signedIn={signedIn} mainMin={settings.mainMin} />
         : <Seats view={view} act={act} />}
-      {view.announcements && <Announcements announcements={view.announcements} received={received} isHost={view.isHost} act={act} />}
+      {view.announcements && <Announcements announcements={view.announcements} isHost={view.isHost} act={act} />}
 
       {view.status === "drafting" && round && (
         <section aria-label="Pack" className="panel mt-3 p-3">

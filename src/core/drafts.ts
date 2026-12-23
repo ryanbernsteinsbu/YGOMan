@@ -7,7 +7,7 @@ import { getGame } from "@/games";
 import { type Cards, settingsFor } from "./deck-rules";
 import { createDeck, getDeck, loadDeckCards, writeDeckList } from "./decks";
 import {
-  announceRule, cubeParts, DEFAULTS, DraftSettings, expire, isDone, nextDue, pick, type DraftState, type Player, resettle, select, setClock, setPaused, shuffle, startDraft, turnSize, whyNotStart,
+  announceRule, cubeParts, DEFAULTS, DraftSettings, expire, isDone, nextDue, pick, type DraftState, type Player, resettle, select, setPaused, shuffle, startDraft, startRound, turnSize, whyNotStart,
 } from "./draft-rules";
 import { UserError } from "./errors";
 import { friendIds } from "./friends";
@@ -28,7 +28,7 @@ export const DraftAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("select"), ...Turn }),
   z.object({ type: z.literal("pause"), paused: z.boolean() }),
   z.object({ type: z.literal("auto"), player: z.string(), auto: z.boolean() }),
-  z.object({ type: z.literal("clock"), on: z.boolean() }),
+  z.object({ type: z.literal("round"), n: z.number().int() }),
   z.object({ type: z.literal("announce") }),
   z.object({ type: z.literal("close") }),
 ]);
@@ -154,12 +154,12 @@ export const act = (db: Db, viewer: Viewer, token: string, action: DraftAction, 
       await save(tx, row, { players, state: resettle(state, row.settings, players, now) });
       return;
     }
-    case "clock":
+    case "round":
     case "announce": {
       hostOnly();
       const rules = announcerOf(row)?.rules.length;
       if (!rules || row.status !== "done" || !row.state) throw new UserError("Rules are only announced after a draft that has them switched on.");
-      await save(tx, row, { state: action.type === "clock" ? setClock(row.state, row.settings, action.on, now) : announceRule(row.state, row.settings, rules, now) });
+      await save(tx, row, { state: action.type === "round" ? startRound(row.state, row.settings, rules, action.n) : announceRule(row.state, rules) });
       return;
     }
     case "close":
@@ -169,13 +169,10 @@ export const act = (db: Db, viewer: Viewer, token: string, action: DraftAction, 
   }
 });
 
-/** Does what is due: picks for everyone whose time is up, or announces the next rule. */
+/** Picks for everyone whose time is up. */
 export const tick = (db: Db, token: string, now = Date.now()) => change(db, token, async (tx, row) => {
   if (!row.state) return;
-  const rules = announcerOf(row)?.rules.length;
-  const { next } = row.state.announced ?? { next: null };
-  const state = row.status === "drafting" ? expire(row.state, row.settings, row.players, now)
-    : rules && next !== null && next <= now ? announceRule(row.state, row.settings, rules, now) : row.state;
+  const state = row.status === "drafting" ? expire(row.state, row.settings, row.players, now) : row.state;
   if (state !== row.state) await save(tx, row, { state });
   else await tx.update(draft).set({ due: dueDate(state) }).where(eq(draft.token, token)); // or every request would look again
 }).catch((error) => { if (!(error instanceof UserError)) throw error; }); // closed meanwhile
@@ -217,7 +214,7 @@ export async function draftView(db: Db, row: Row, viewer: Viewer, online: Set<st
   const mine = state && seat >= 0 ? state.seats[seat] : null;
   const pack = mine?.packs[0];
   const announcer = announcerOf(row);
-  const announced = state?.announced ?? { past: [], next: null };
+  const announced = state?.announced ?? { past: [], round: 0 };
   const cube = cubeParts(row.cube, getGame(row.game).deck);
   const invited = isHost && row.invited.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, row.invited)) : [];
   return {
@@ -238,8 +235,7 @@ export async function draftView(db: Db, row: Row, viewer: Viewer, online: Set<st
     /** Who announces rules in this game, if anyone, for the settings. */
     announcer: getGame(row.game).announcer?.name ?? null,
     announcements: announcer && row.status === "done" ? {
-      name: announcer.name, minutes: settings.announceEvery, count: announced.past.length,
-      msLeft: announced.next === null ? null : Math.max(0, announced.next - now),
+      name: announcer.name, every: settings.announceEvery, round: announced.round, count: announced.past.length,
       rules: announced.past.slice(-20).reverse().map((i) => announcer.rules[i]),
     } : null,
   };

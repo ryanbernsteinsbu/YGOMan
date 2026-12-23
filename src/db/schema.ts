@@ -235,7 +235,7 @@ export const draft = pgTable("draft", {
   state: jsonb().$type<DraftState>(),
   /** Goes up with every change, so browsers can ask if there is anything new. */
   version: integer().notNull().default(1),
-  /** When something has to happen without anyone doing it: a pick runs out of time, or a new rule is due. */
+  /** When something has to happen without anyone doing it: a pick runs out of time. */
   due: timestamp({ withTimezone: true }),
   /** When each player's browser last asked, in ms since 1970, by player id. */
   seen: jsonb().$type<Record<string, number>>().notNull().default({}),

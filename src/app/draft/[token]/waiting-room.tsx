@@ -109,7 +109,7 @@ function Settings({ settings: s, announcer, cube, game, disabled, onChange }: {
       {announcer && (
         <div className="grid gap-2 sm:col-span-2">
           <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-accent" disabled={disabled} checked={s.announcer} onChange={(e) => onChange({ announcer: e.target.checked })} />{announcer} mode: sudden rules during the duels after the draft</label>
-          {s.announcer && number("announceEvery", "Minutes between rules (0 for only when the host says so)")}
+          {s.announcer && number("announceEvery", "New rule every how many rounds")}
         </div>
       )}
       <p className="text-sm text-muted sm:col-span-2">The cube has {cube.main} main and {cube.extra} extra cards.{cube.free > 0 && ` Every player also gets ${cube.free} for free.`}</p>

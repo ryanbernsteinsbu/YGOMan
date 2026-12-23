@@ -26,15 +26,15 @@ export const DraftSettings = z.object({
   bots: whole("Bots", 0, 7),
   /** Sudden rules during the duels after the draft, for games that have an announcer. */
   announcer: z.boolean(),
-  /** Minutes between them, or 0 for only when the host says so. */
-  announceEvery: whole("Minutes between rules", 0, 60),
+  /** Rounds from one to the next. */
+  announceEvery: whole("Rounds between rules", 1, 20),
 });
 export type DraftSettings = z.infer<typeof DraftSettings>;
 
 export const DEFAULTS: DraftSettings = {
   packs: 3, packSize: 15, extra: "first", extraPacks: 1, extraPackSize: 10, take: 1, burn: 0, timer: 60,
   passing: "free", timeout: "random", mainMin: 40, maxPlayers: 8, randomSeats: true, bots: 0,
-  announcer: false, announceEvery: 5,
+  announcer: false, announceEvery: 3,
 };
 
 export interface Player {
@@ -68,8 +68,8 @@ export interface DraftState {
   held: number[][];
   /** Set while paused. */
   pausedAt: number | null;
-  /** Rules announced since the draft ended, by number, newest last. `next` is when the next one is due. */
-  announced?: { past: number[]; next: number | null };
+  /** Rules announced since the draft ended, by number, newest last, and the round the duels are in. */
+  announced?: { past: number[]; round: number };
 }
 
 /** Splits a cube into what goes in main packs, in extra deck packs, and to every player. */
@@ -219,20 +219,22 @@ export const resettle = (old: DraftState, s: DraftSettings, players: Player[], n
 
 /** When something next happens by itself, or null. */
 export function nextDue(state: DraftState): number | null {
-  if (isDone(state)) return state.announced?.next ?? null;
   const deadlines = state.pausedAt === null ? state.seats.flatMap((s) => (s.packs.length && s.deadline !== null ? [s.deadline] : [])) : [];
   return deadlines.length ? Math.min(...deadlines) : null;
 }
 
-const minutes = (n: number) => n * 60_000;
-
 /** Announces a random rule. None comes back before all the others have been used. */
-export function announceRule(old: DraftState, s: DraftSettings, rules: number, now: number, random = Math.random): DraftState {
-  const { past = [], next = null } = old.announced ?? {};
+export function announceRule(old: DraftState, rules: number, random = Math.random): DraftState {
+  const { past = [], round = 0 } = old.announced ?? {};
   const used = past.slice(past.length - (past.length % rules));
   const left = Array.from({ length: rules }, (_, i) => i).filter((i) => !used.includes(i) && i !== past.at(-1));
-  return { ...old, announced: { past: [...past, left[Math.floor(random() * left.length)]], next: next === null ? null : now + minutes(s.announceEvery) } };
+  return { ...old, announced: { past: [...past, left[Math.floor(random() * left.length)]], round } };
 }
 
-export const setClock = (old: DraftState, s: DraftSettings, on: boolean, now: number): DraftState =>
-  ({ ...old, announced: { past: old.announced?.past ?? [], next: on && s.announceEvery ? now + minutes(s.announceEvery) : null } });
+/** Starts round `n` of the duels, with a new rule if it's time for one. A click that comes twice counts once. */
+export function startRound(old: DraftState, s: DraftSettings, rules: number, n: number): DraftState {
+  const { past = [], round = 0 } = old.announced ?? {};
+  if (n !== round + 1) return old;
+  const next = { ...old, announced: { past, round: n } };
+  return n % s.announceEvery ? next : announceRule(next, rules);
+}

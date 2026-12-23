@@ -206,25 +206,26 @@ test("browsers hear of every change once, and see who is there", async () => {
   expect(await pollDraft(db, ann, "nope", null)).toBe("gone");
 });
 
-test("announced rules wait for the end of the draft, then come by the clock or from the host", async () => {
+test("announced rules wait for the end of the draft, then come every few rounds or from the host", async () => {
   const rules = getGame("ygo").announcer!.rules;
-  const token = await room({ announcer: true, announceEvery: 5 });
+  const token = await room({ announcer: true, announceEvery: 2 });
   await act(db, bob, token, { type: "join" });
   await act(db, ann, token, { type: "start" });
   await expect(act(db, ann, token, { type: "announce" })).rejects.toThrow("after a draft");
   for (let i = 0; i < 20 && (await getDraft(db, token))!.status !== "done"; i++) { await pickFirst(token, ann); await pickFirst(token, bob); }
   await expect(act(db, bob, token, { type: "announce" })).rejects.toThrow();
-  expect((await view(token, bob)).announcements).toMatchObject({ count: 0, msLeft: null, rules: [] });
-  await act(db, ann, token, { type: "clock", on: true }, 0);
-  await pollDraft(db, bob, token, null, 299_000);
-  expect((await view(token, bob)).announcements!.count).toBe(0);
-  await pollDraft(db, bob, token, null, 301_000);
+  expect((await view(token, bob)).announcements).toMatchObject({ count: 0, round: 0, rules: [] });
+  const round = (who: Viewer, n: number) => act(db, who, token, { type: "round", n });
+  await expect(round(bob, 1)).rejects.toThrow();
+  await round(ann, 1);
+  expect((await view(token, bob)).announcements).toMatchObject({ round: 1, count: 0 });
+  await Promise.all([round(ann, 2), round(ann, 2)]); // a double click
+  expect((await view(token, bob)).announcements).toMatchObject({ round: 2, count: 1 });
   const [hers, his] = [(await view(token, ann)).announcements!, (await view(token, bob)).announcements!];
   expect(hers.rules).toEqual(his.rules);
   expect(rules).toContain(hers.rules[0]);
-  await act(db, ann, token, { type: "clock", on: false });
   await act(db, ann, token, { type: "announce" });
-  expect((await view(token, ann)).announcements).toMatchObject({ count: 2, msLeft: null });
+  expect((await view(token, ann)).announcements).toMatchObject({ round: 2, count: 2 });
 
   const without = await room({ bots: 1 });
   expect((await view(without, ann)).announcements).toBeNull();

@@ -123,7 +123,7 @@ test("cubes and drafted decks have no banlist, and their own zones", () => {
 
 test("no announced rule comes back before the others were used, nor twice in a row", () => {
   let state = { unopened: [], round: { n: 1, of: 1, extra: false, size: 0 }, seats: [], held: [], pausedAt: null } as unknown as DraftState;
-  for (let i = 0; i < 60; i++) state = announceRule(state, DEFAULTS, 6, 0);
+  for (let i = 0; i < 60; i++) state = announceRule(state, 6);
   const { past } = state.announced!;
   for (let i = 0; i < 60; i += 6) expect(past.slice(i, i + 6).toSorted()).toEqual([0, 1, 2, 3, 4, 5]);
   expect(past.some((r, i) => i > 0 && r === past[i - 1])).toBe(false);
