@@ -1,36 +1,47 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Card collection
 
-## Getting Started
+Track trading cards with friends: who owns each card, where it is, and who can lend it. Yu-Gi-Oh! first, built so other games can be added. The plan is in [docs/design.md](docs/design.md).
 
-First, run the development server:
+## Run it
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+You need Node 24. You don't need Docker.
+
+```sh
+npm install
+cp .env.example .env.local    # then set BETTER_AUTH_SECRET
+npm run db                    # keep this running in its own terminal
+npm run migrate
+npm run import -- ygo         # first run takes about 6 minutes
+npm run dev                   # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+While developing, the sign-in page also offers test users, so you can try sharing and lending without Google. Production builds never include that.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Google sign-in
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and set up the OAuth consent screen as **External**.
+2. Leave it in **Testing** and add each friend's Gmail address as a test user. Only people on that list can sign in.
+3. Create an **OAuth client ID** of type **Web application**, with this redirect URI:
+   `http://localhost:3000/api/auth/callback/google`
+   Add the same path on your real address once the app is online.
+4. Put the client ID and secret in `.env.local` and restart.
 
-## Learn More
+## Commands
 
-To learn more about Next.js, take a look at the following resources:
+| Command | What it does |
+|---|---|
+| `npm test` | Tests, against a throwaway Postgres |
+| `npm run typecheck` / `npm run lint` | Code checks |
+| `npm run import -- ygo` | Update cards and prices. Sources are asked at most once every 20 hours |
+| `npx drizzle-kit generate` | Create a migration after changing `src/db/schema.ts` |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Adding a game
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Add a folder in `src/games/` that exports a `GameModule` (see `src/games/types.ts`).
+2. List it in `src/games/index.ts`.
 
-## Deploy on Vercel
+Nothing else should need to change; a lint rule stops other code from importing a specific game. `src/games/tcgplayer.ts` already loads printings and prices for any game TCGplayer sells.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Data sources
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Card details and images: [YGOPRODeck](https://ygoprodeck.com/api-guide/). Printings, codes and prices: TCGplayer, through [TCGCSV](https://tcgcsv.com/). Images are saved to `.data/images` the first time they are viewed.

@@ -1,6 +1,6 @@
 # Card collection manager: design
 
-Status: draft, 2026-12-23. No code written yet.
+Status, 2026-12-23: steps 1 to 4 of the build order are done. The deckbuilder is next and still to be agreed.
 
 ## Scope
 
@@ -12,6 +12,8 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 - Scanner. The owner plans to train an image model later. See "Adding cards".
 - Any Magic code. The design only has to leave room for it.
 - Non-English cards.
+- Master Duel.
+- CSV import. Nobody has an existing list.
 
 **Still open:** the deckbuilder's features and screens. Only its data model is settled here.
 
@@ -25,22 +27,22 @@ About 5 users, Yu-Gi-Oh first, Magic next. Runs on a small cloud server.
 
 | Table | Key fields |
 |---|---|
-| `user` | username, password hash, friend code |
-| `friendship` | user A, user B, status (pending, accepted), requested by |
+| `user` | name, email, friend code. Sessions and Google accounts sit beside it |
+| `friendship` | requester, addressee, accepted at |
 | `card` | game, external id, name, copy key, `attributes` (JSON, checked by the game module) |
-| `printing` | card, set code, collector code, variant, image, price |
+| `printing` | card, TCGplayer product number, set code, variant, label, prices by finish |
 | `location` | user, parent location, name, hidden |
-| `copy` | printing, owner, holder, location, condition, edition, notes, hidden |
-| `loan` | lender, borrower, status, due date |
-| `loan_item` | loan, copy, returned at |
-| `deck` | user, game, format, name, status (idea, built), shared |
-| `deck_entry` | deck, zone, card, quantity |
-| `deck_copy` | deck, copy. A copy can be in at most one built deck |
-| `restriction_list` | game, name, effective date, source |
-| `restriction_entry` | list, card, max copies or points |
+| `copy` | printing, finish, condition, owner, holder, location, hidden |
+| `loan` | copy, borrower, status, due date, where it goes back to |
+| `deck` (planned) | user, game, format, name, status (idea, built), shared |
+| `deck_entry` (planned) | deck, zone, card, quantity |
+| `deck_copy` (planned) | deck, copy. A copy can be in at most one built deck |
+| `restriction_list` (planned) | game, name, effective date, source |
+| `restriction_entry` (planned) | list, card, max copies or points |
 
 Notes:
-- `variant` is deliberately generic: rarity in Yu-Gi-Oh, foil or nonfoil in Magic. In both games one collector code can cover several variants.
+- `variant` is the rarity. `finish` is the edition in Yu-Gi-Oh and foil or normal in Magic. TCGplayer uses the same split for every game.
+- A loan covers one physical card, so part of a pile can come back first.
 - `copy key` identifies cards that share a copy limit. In Yu-Gi-Oh, "Harpie Lady 1" counts as "Harpie Lady".
 - Deck entries point at cards, not printings, so any printing you own satisfies them.
 
@@ -55,7 +57,7 @@ Notes:
 - Decks are private unless shared. A friend's copy in a private deck shows only as "in use".
 - Removing a friend hides both collections, but open loans stay visible to both people until closed.
 - Every read of another user's data goes through one server-side visibility check, with tests for strangers, pending requests, friends, former friends and hidden cards.
-- Sign-up needs an invite, because the server is on the public internet.
+- Sign-in is with Google only. Keeping the Google project in Testing mode limits it to listed addresses. Anyone who does get in still sees nothing without an accepted friend request.
 
 ## Loans
 
@@ -80,19 +82,9 @@ For each card, copies are sorted into:
 
 Adding a game means adding one folder and one line in the registry. Core code, core tables and existing games do not change.
 
-```ts
-interface GameModule<Attrs> {
-  id: string;                       // "ygo"
-  name: string;
-  attributes: ZodType<Attrs>;       // validates card.attributes
-  catalog: CatalogSource<Attrs>;    // downloads cards and printings
-  copyKey(card: Card<Attrs>): string;
-  zones: ZoneDef<Attrs>[];          // Main, Extra, Side
-  formats: FormatDef<Attrs>[];
-  filters: FilterDef<Attrs>[];      // the search UI is generated from these
-  deckCodecs: DeckCodec[];          // YDK import and export
-}
+The module covers what is built today; see `src/games/types.ts`. The deckbuilder will add zones, formats, search filters and deck file formats, along these lines:
 
+```ts
 interface FormatDef<Attrs> {
   id: string;
   name: string;
@@ -114,7 +106,7 @@ A format is a list of small rules, so a new format is a new combination and not 
 
 | Magic needs | Covered by |
 |---|---|
-| Foil and nonfoil under one collector number | `variant` |
+| Foil and nonfoil under one collector number | `finish` |
 | Many printings of one card | `card` and `printing` |
 | Two-faced and split cards | `attributes` |
 | Per-format legality | `cardPool`, `restrictionList` |
@@ -133,9 +125,8 @@ A format is a list of small rules, so a new format is a new combination and not 
 |---|---|---|
 | TCG, OCG, GOAT | copy limits | YGOPRODeck API |
 | Traditional, World, Speed Duel | copy limits | ProjectIgnis LFLists on GitHub (no licence stated) |
-| Genesys | points, no Link or Pendulum monsters | official Konami page; import method to be worked out |
+| Genesys | points, no Link or Pendulum monsters | YGOPRODeck API, which returns points when asked for the Genesys format |
 | Edison | March 2010 list plus card pool | pool in YGOPRODeck API; list needs a one-time import |
-| Master Duel | copy limits plus card pool | pool in YGOPRODeck API; **no list source found yet** |
 | House lists | copy limits or points | made in the app, or an uploaded `.lflist.conf` file |
 
 - Genesys caps vary by event and default to 100 points, so the cap is a deck setting.
@@ -143,18 +134,21 @@ A format is a list of small rules, so a new format is a new combination and not 
 
 ## Card data
 
-- YGOPRODeck: 14,752 cards, 44,992 printings, about 25 MB in one request. Check its version daily and download only when it changes.
+- Card details come from YGOPRODeck: 14,752 cards in one 25 MB request.
+- Printings, codes and prices come from TCGplayer, through its public daily copy TCGCSV: 46,728 printings matched.
+- 285 numbered products (0.6%) match no card and are listed in `unmatched.txt` on each import. Most are tokens, German editions and Speed Duel skill cards.
+- 550 cards have no TCGplayer printing, so they can be viewed but not added.
 - Images are downloaded once, when first viewed, at a limited rate, and served from our server. Their rules forbid repeated hotlinking.
-- Known problems in the data: some rarities are just "2" or "3", 9 set codes point to more than one card, set names contain HTML codes, and many prices are 0. Import must clean or flag these and never drop them silently.
 
 ## Adding cards
 
-- Search by name, then pick a printing.
-- Quick entry: type a set code and press Enter. About 90% of codes have one rarity and need no further choice.
-- Batch defaults for location and condition.
-- CSV import and export.
+- One search box takes a name, a set code or a TCGplayer number. Enter picks the first result.
+- Location and condition stay set between cards.
+- Everything just added is listed with an undo.
 
-All of these produce candidate printings that go to one review queue. The future scanner is one more producer.
+The future scanner only has to produce the same search results to fit in.
+
+`CardSearch` and `CardViewer` in `src/components/` are shared: the screen using them decides what picking a card does and which actions the viewer shows. The deckbuilder should use both.
 
 Note for the future model: artwork identifies the *card*, but not which *printing* it is, since reprints often share art. The scanner will also need the set code, or a tap to choose.
 
@@ -162,7 +156,8 @@ Note for the future model: artwork identifies the *card*, but not which *printin
 
 - Next.js and TypeScript, installable on phones
 - Postgres with Drizzle
-- Docker Compose: app, database, and Caddy for HTTPS
+- Better Auth for Google sign-in
+- Docker Compose for the server: app, database, and Caddy for HTTPS (not built yet)
 - Nightly database backup copied off the server
 
 ```
@@ -177,10 +172,10 @@ src/app/          pages and API
 
 1. Project setup, accounts, friend codes, visibility checks
 2. Game module interface, YGO catalogue import, image cache
-3. Collection, locations, quick entry, CSV
+3. Collection, locations, quick entry
 4. Loans
 5. **Stop and agree the deckbuilder**
 6. Decks, formats, banlists, availability
 7. Deployment to the cloud server
 
-Later: scanner, Magic, shopping lists, wishlists and trades, collection value.
+Later: scanner, Magic, CSV, shopping lists, wishlists and trades, collection value.
