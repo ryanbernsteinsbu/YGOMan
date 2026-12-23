@@ -29,7 +29,7 @@ const source = [
   make(105, "Japan Only", {}, ["OCG"]),
 ];
 const product = (productId: number, name: string, number: string, price: number | null) =>
-  ({ productId, name, number, rarity: "Rare", url: "", setName: number.startsWith("DUEL") ? "Duelist Set" : "Other Set", prices: { Unlimited: price } });
+  ({ productId, name, number, rarity: "Rare", url: "", setName: number.startsWith("DUEL") ? "Duelist Set" : "Other Set", released: true, prices: { Unlimited: price } });
 
 let id: Record<string, number>;
 beforeAll(async () => {

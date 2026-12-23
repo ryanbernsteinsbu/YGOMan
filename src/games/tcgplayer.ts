@@ -4,7 +4,7 @@ import { cachedJson } from "./download";
 
 const BASE = "https://tcgcsv.com/tcgplayer"; // public daily copy of TCGplayer's catalogue
 
-const Groups = z.object({ results: z.array(z.object({ groupId: z.number(), name: z.string() })) });
+const Groups = z.object({ results: z.array(z.object({ groupId: z.number(), name: z.string(), publishedOn: z.string() })) });
 const Products = z.object({
   results: z.array(z.object({
     productId: z.number(),
@@ -22,6 +22,8 @@ export interface TcgProduct {
   name: string;
   url: string;
   setName: string;
+  /** Whether its set is out yet. */
+  released: boolean;
   number: string;
   rarity: string;
   prices: Record<string, number | null>;
@@ -32,6 +34,7 @@ export async function loadTcgplayer(categoryId: number, cacheDir: string): Promi
   const get = (route: string) =>
     cachedJson(`${BASE}/${categoryId}/${route}`, path.join(cacheDir, `${route.replace("/", "-")}.json`));
 
+  const now = new Date().toISOString();
   const products: TcgProduct[] = [];
   for (const group of Groups.parse(await get("groups")).results) {
     const list = Products.parse(await get(`${group.groupId}/products`)).results;
@@ -44,6 +47,7 @@ export async function loadTcgplayer(categoryId: number, cacheDir: string): Promi
         name: p.name,
         url: p.url,
         setName: group.name,
+        released: group.publishedOn <= now,
         number: data.Number,
         rarity: data.Rarity ?? "Unknown",
         prices: Object.fromEntries((prices.get(p.productId) ?? []).map((x) => [x.subTypeName, x.marketPrice])),

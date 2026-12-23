@@ -30,7 +30,7 @@ const cubeDoc = () => ({ format: "tcg", pointCap: 0, flags: {}, zones: { main: m
 
 beforeAll(async () => {
   const all = [...Array.from({ length: 41 }, (_, i) => make(5001 + i, false)), ...Array.from({ length: 20 }, (_, i) => make(6001 + i, true))];
-  const product = { productId: 70_001, name: "Card 5001", number: "TST-EN001", rarity: "Rare", url: "", setName: "Test", prices: { Unlimited: 2 } };
+  const product = { productId: 70_001, name: "Card 5001", number: "TST-JP001", rarity: "Rare", url: "", setName: "Test", released: true, prices: { Unlimited: 2 } };
   await saveCatalog(db, getGame("ygo"), buildCatalog(all, [product]));
   const id = Object.fromEntries((await db.select().from(card).where(eq(card.game, "ygo"))).map((c) => [c.externalId, c.id]));
   main = all.slice(0, 41).map((c) => id[c.id]);

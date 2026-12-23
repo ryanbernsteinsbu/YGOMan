@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { games } from "@/games";
 import { ygo } from "@/games/ygo";
 import { buildCatalog, type YgoproCard } from "@/games/ygo/catalog";
-import { parseGoatList } from "@/games/ygo/formats";
+import { parseLimits } from "@/games/ygo/formats";
 import { PICTURES } from "@/games/ygo/icons";
 import { csv, ydk, ydke } from "@/games/ygo/lists";
 import type { TcgProduct } from "@/games/tcgplayer";
@@ -14,7 +14,7 @@ const card = (id: number, name: string, codes: string[] = [], more: Partial<Ygop
   card_images: [{ id, image_url: "full", image_url_small: "small" }], ...more,
 });
 const product = (name: string, number: string, rarity = "Common"): TcgProduct =>
-  ({ productId: 1, name, number, rarity, url: "", setName: "Set", prices: {} });
+  ({ productId: 1, name, number, rarity, url: "", setName: "Set", released: true, prices: {} });
 
 const source = [
   card(1, "Raigeki", ["LOB-EN053"]),
@@ -44,6 +44,21 @@ test("unclear products are reported, not guessed", () => {
   const { printings, unmatched } = buildCatalog(source, [product("Token: Kaiba", "N/A"), product("Twin", "TWIN-EN001")]);
   expect(printings).toEqual([]);
   expect(unmatched).toHaveLength(2);
+});
+
+test("a card sold in English is in the TCG, even if YGOPRODeck says it isn't", () => {
+  const formats = (p: TcgProduct) => Object.keys(buildCatalog([card(1, "Trap Holic", [], { misc_info: [{ formats: ["OCG"] }] })], [p]).cards[0].formats);
+  expect(formats(product("Trap Holic", "DUAD-EN078"))).toEqual(["tcg", "genesys", "ocg"]);
+  expect(formats(product("Trap Holic", "MRD-060"))).toContain("tcg");
+  for (const code of ["WJMP-JP018", "SS02-ENCS1"]) expect(formats(product("Trap Holic", code))).toEqual(["ocg"]);
+  expect(formats({ ...product("Trap Holic", "NEW-EN001"), released: false })).toEqual(["ocg"]);
+});
+
+test("the backup banlist fills in only what YGOPRODeck leaves out", () => {
+  const tcg = (banlist_info: YgoproCard["banlist_info"]) =>
+    buildCatalog([card(1, "X", [], { banlist_info, misc_info: [{ formats: ["TCG"] }] })], [], undefined, undefined, { tcg: new Map([["1", 0]]), ocg: new Map() }).cards[0].formats.tcg.limit;
+  expect(tcg(undefined)).toBe(0);
+  expect(tcg({ ban_tcg: "Limited" })).toBe(1);
 });
 
 test("cards that count as another share its copy key", () => {
@@ -112,7 +127,7 @@ test("each format plays exactly one version of a card", () => {
     { id: "501", of: "5", name: "Changed Later (Pre-Errata)", text: "Older" },
     { id: "502", of: "5", name: "Changed Later (Pre-Errata)", text: "Older" },
   ];
-  const goat = parseGoatList("#[x]\n!2005.4 GOAT\n$whitelist\n501 1 --Changed Later\n502 1\n00000006 3 --Link\n");
+  const goat = parseLimits("#[x]\n!2005.4 GOAT\n$whitelist\n501 1 --Changed Later\n502 1\n00000006 3 --Link\n");
   const rules = Object.fromEntries(buildCatalog(cards, [], goat, old).cards.map((c) => [c.externalId, c.formats]));
   expect(rules["7391448"]).toEqual({ tcg: { limit: 3 }, genesys: { limit: 3, points: 7 }, ocg: { limit: 1 } });
   expect(rules["511002994"]).toEqual({ edison: { limit: 1 } });

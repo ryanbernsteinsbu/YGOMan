@@ -141,12 +141,13 @@ See `GameModule` in `src/games/types.ts`. Everything the deckbuilder shows comes
 
 | Format | What it is | Data source |
 |---|---|---|
-| TCG, OCG | today's banlists | YGOPRODeck API |
+| TCG, OCG | today's banlists | YGOPRODeck API, with gaps filled as described below |
 | Genesys | points, 3 copies, no Link or Pendulum monsters | YGOPRODeck API |
 | Edison | March 2010 list and card pool | pool from YGOPRODeck; list from Yugipedia, kept in `edison.ts` because it never changes |
 | GOAT | April 2005 list and card pool | ProjectIgnis LFLists |
 
 - The latest list applies to every deck after the next import.
+- YGOPRODeck leaves some things out. A card with a normal English printing in a released set counts as TCG, whatever it says. Where it gives no limit, ProjectIgnis LFLists does.
 - The Genesys cap starts at 100 points and is a deck setting, because events differ.
 - Old card texts come from EDOPro's databases (ProjectIgnis BabelCDB). GOAT's list names the exact versions it plays.
 - edisonformat.com lists 36 cards that worked differently in Edison. 13 have an old text to show. The other 23 show today's text with a note.

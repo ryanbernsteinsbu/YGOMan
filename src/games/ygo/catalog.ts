@@ -3,7 +3,7 @@ import { z } from "zod";
 import { cachedJson } from "../download";
 import { loadTcgplayer, type TcgProduct } from "../tcgplayer";
 import type { Catalog, CatalogCard } from "../types";
-import { type GoatList, loadGoatList, loadOldTexts, type OldText, withVersions } from "./formats";
+import { type Backup, type CardLimits, loadLimits, loadOldTexts, type OldText, withVersions } from "./formats";
 import type { YgoAttributes } from "./index";
 
 const Cards = z.object({
@@ -35,16 +35,20 @@ export async function loadCatalog(cacheDir: string): Promise<Catalog<YgoAttribut
   const cards = Cards.parse(
     await cachedJson("https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes&format=genesys", path.join(cacheDir, "genesys-cards.json")),
   ).data;
-  const [goat, oldTexts] = await Promise.all([loadGoatList(cacheDir), loadOldTexts(cacheDir)]);
-  return buildCatalog(cards, await loadTcgplayer(2, path.join(cacheDir, "tcgplayer")), goat, oldTexts);
+  const [goat, tcg, ocg, oldTexts] = await Promise.all([loadLimits("GOAT", cacheDir), loadLimits("0TCG", cacheDir), loadLimits("OCG", cacheDir), loadOldTexts(cacheDir)]);
+  return buildCatalog(cards, await loadTcgplayer(2, path.join(cacheDir, "tcgplayer")), goat, oldTexts, { tcg, ocg });
 }
 
 const normalise = (s: string) =>
   s.normalize("NFKD").replace(/&#0?39;|&apos;/g, "").replace(/&amp;/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
+/** DUAD-EN078 or MRD-060, but not Japanese promos (WJMP-JP018) or Speed Duel cards (SS02-ENCS1). */
+const ENGLISH_CODE = /-(EN)?\d+$/;
+
 /** Joins TCGplayer's printings to YGOPRODeck's cards. */
 export function buildCatalog(
-  source: YgoproCard[], products: TcgProduct[], goat: GoatList = new Map(), oldTexts: OldText[] = [],
+  source: YgoproCard[], products: TcgProduct[], goat: CardLimits = new Map(), oldTexts: OldText[] = [],
+  backup: Backup = { tcg: new Map(), ocg: new Map() },
 ): Catalog<YgoAttributes> {
   const byName = Map.groupBy(source, (c) => normalise(c.name));
   const byCode = new Map<string, Set<YgoproCard>>();
@@ -71,13 +75,15 @@ export function buildCatalog(
     return sameCode.size === 1 ? { card: [...sameCode][0], label: null } : undefined;
   }
 
-  const catalog: Catalog<YgoAttributes> = { cards: source.flatMap((c) => withVersions(toCard(c), c, goat, oldTexts)), printings: [], unmatched: [] };
+  const catalog: Catalog<YgoAttributes> = { cards: [], printings: [], unmatched: [] };
+  const inEnglish = new Set<YgoproCard>();
   for (const p of products) {
     const found = match(p);
     if (!found) {
       catalog.unmatched.push(`${p.number}  ${p.name}  (${p.setName})`);
       continue;
     }
+    if (p.released && ENGLISH_CODE.test(p.number)) inEnglish.add(found.card);
     catalog.printings.push({
       cardExternalId: String(found.card.id),
       productId: p.productId,
@@ -89,6 +95,7 @@ export function buildCatalog(
       prices: p.prices,
     });
   }
+  catalog.cards = source.flatMap((c) => withVersions(toCard(c), c, inEnglish.has(c), goat, oldTexts, backup));
   return catalog;
 }
 

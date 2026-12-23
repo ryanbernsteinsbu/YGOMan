@@ -6,20 +6,20 @@ import type { YgoproCard } from "./catalog";
 import { EDISON_LIMITS, EDISON_NOTED, EDISON_OLD_VERSIONS } from "./edison";
 import type { YgoAttributes } from "./index";
 
-/** Passcode to copies allowed. It names the exact version of each card, old or current. */
-export type GoatList = Map<string, number>;
+/** Passcode to copies allowed. GOAT's names the exact version of each card, old or current. */
+export type CardLimits = Map<string, number>;
 /** The text a card had before it was changed. `of` is a passcode of today's card. */
 export interface OldText { id: string; of: string; name: string; text: string }
 
-export async function loadGoatList(cacheDir: string): Promise<GoatList> {
-  const url = "https://raw.githubusercontent.com/ProjectIgnis/LFLists/master/GOAT.lflist.conf";
-  const text = (await cachedFile(url, path.join(cacheDir, "goat.conf"))).toString();
-  const list = parseGoatList(text);
-  if (list.size < 1000) throw new Error("The GOAT list looks incomplete.");
+/** EDOPro's list for a format. GOAT's holds every card, the others only cards with a limit. */
+export async function loadLimits(name: "GOAT" | "0TCG" | "OCG", cacheDir: string): Promise<CardLimits> {
+  const url = `https://raw.githubusercontent.com/ProjectIgnis/LFLists/master/${name}.lflist.conf`;
+  const list = parseLimits((await cachedFile(url, path.join(cacheDir, `${name.toLowerCase()}.conf`))).toString());
+  if (list.size < (name === "GOAT" ? 1000 : 50)) throw new Error(`The ${name} list looks incomplete.`);
   return list;
 }
 
-export const parseGoatList = (text: string): GoatList =>
+export const parseLimits = (text: string): CardLimits =>
   new Map([...text.matchAll(/^(\d+)\s+(-?\d)/gm)].map((m) => [String(Number(m[1])), Math.max(0, Number(m[2]))]));
 
 /** EDOPro's public databases keep the old versions of cards whose text changed how they work. */
@@ -42,20 +42,25 @@ async function readOldTexts(name: string, cacheDir: string): Promise<OldText[]> 
 }
 
 const LIMITS: Record<string, number> = { Forbidden: 0, Limited: 1, "Semi-Limited": 2 };
-const limit = (status: string | undefined) => (status === undefined ? 3 : LIMITS[status] ?? 0);
+
+/** Banlists for cards whose status YGOPRODeck leaves out, such as Maliss <Q> White Binder. */
+export interface Backup { tcg: CardLimits; ocg: CardLimits }
 
 /** Today's card, plus each old version some format still plays. A format only ever allows one of them. */
 export function withVersions(
-  card: Omit<CatalogCard<YgoAttributes>, "formats">, source: YgoproCard, goat: GoatList, oldTexts: OldText[],
+  card: Omit<CatalogCard<YgoAttributes>, "formats">, source: YgoproCard, inEnglish: boolean, goat: CardLimits, oldTexts: OldText[], backup: Backup,
 ): CatalogCard<YgoAttributes>[] {
   const formats: Record<string, FormatRule> = {};
   if (source.frameType === "token" || source.frameType === "skill") return [{ ...card, formats }];
+  const limit = (status: string | undefined, list: CardLimits) =>
+    status === undefined ? list.get(card.listIds.find((id) => list.has(id)) ?? "") ?? 3 : LIMITS[status] ?? 0;
   const { formats: pools = [], genesys_points: points = 0 } = source.misc_info?.[0] ?? {};
-  if (pools.includes("TCG")) {
-    formats.tcg = { limit: limit(source.banlist_info?.ban_tcg) };
+  // YGOPRODeck forgets to mark some cards as TCG, such as most of Duelist's Advance.
+  if (inEnglish || pools.includes("TCG")) {
+    formats.tcg = { limit: limit(source.banlist_info?.ban_tcg, backup.tcg) };
     if (!/link|pendulum/.test(source.frameType)) formats.genesys = { limit: 3, points };
   }
-  if (pools.includes("OCG")) formats.ocg = { limit: limit(source.banlist_info?.ban_ocg) };
+  if (pools.includes("OCG")) formats.ocg = { limit: limit(source.banlist_info?.ban_ocg, backup.ocg) };
   if (pools.includes("Edison")) {
     formats.edison = {
       limit: EDISON_LIMITS.get(source.id) ?? 3,
