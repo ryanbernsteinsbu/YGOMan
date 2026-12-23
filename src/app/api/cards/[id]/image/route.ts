@@ -2,13 +2,14 @@ import type { NextRequest } from "next/server";
 import { isCardShared } from "@/core/decks";
 import { isCardInDraft } from "@/core/drafts";
 import { draftViewer } from "@/core/draft-viewer";
+import { isCardInDuel } from "@/core/duels";
 import { cardImage } from "@/core/images";
 import { isCardInReplay } from "@/core/replays";
 import { db } from "@/db";
 
 async function mayLoad(id: number) {
   const { userId, guestId } = await draftViewer();
-  return userId !== null || await isCardShared(db, id) || await isCardInReplay(db, id) || (guestId !== null && await isCardInDraft(db, guestId, id));
+  return userId !== null || await isCardShared(db, id) || await isCardInReplay(db, id) || await isCardInDuel(db, id) || (guestId !== null && await isCardInDraft(db, guestId, id));
 }
 
 export async function GET(request: NextRequest, { params }: RouteContext<"/api/cards/[id]/image">) {

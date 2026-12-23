@@ -11,7 +11,7 @@ import { db } from "@/db";
  * The duel as this person may see it. `known` is the key of the last answer, so nothing is sent if nothing changed.
  * `after` is the last line of the log the browser has, and `have` lists the cards it needn't be sent again.
  */
-async function answer(request: NextRequest, me: DuelViewer, token: string, known: string | null) {
+async function answer(request: NextRequest, me: DuelViewer | null, token: string, known: string | null) {
   const query = request.nextUrl.searchParams;
   const view = await pollDuel(db, me, token, known, Number(query.get("after")) || 0);
   if (view === "gone") return Response.json(null, { status: 404 });
@@ -22,8 +22,10 @@ async function answer(request: NextRequest, me: DuelViewer, token: string, known
 }
 
 export async function GET(request: NextRequest, { params }: RouteContext<"/api/duels/[token]">) {
-  const me = await currentUser();
-  return me ? answer(request, me, (await params).token, request.nextUrl.searchParams.get("known")) : new Response(null, { status: 401 });
+  const query = request.nextUrl.searchParams;
+  const watching = query.has("watch"); // then the token is the one for watching, which needs no account
+  const me = watching ? null : await currentUser() ?? null;
+  return me || watching ? answer(request, me, (await params).token, query.get("known")) : new Response(null, { status: 401 });
 }
 
 /** Everything people do in a duel. Answers with the new table, so whoever acts sees it at once. */

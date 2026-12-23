@@ -14,7 +14,8 @@ const MAX_HAVE = 300; // keeps the address short; cards left out are only sent a
 /** The duel as the server last sent it, with every line of the log so far. */
 export interface LiveDuel { view: RoomView; cards: Cards; log: SeenEntry[] }
 
-export function useDuel(token: string) {
+/** With `watching`, the token is the one for watching. */
+export function useDuel(token: string, watching = false) {
   const [duel, setDuel] = useState<LiveDuel | "gone" | null>(null);
   const [connected, setConnected] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -23,8 +24,8 @@ export function useDuel(token: string) {
 
   const query = useCallback(() => {
     const now = latest.current;
-    return new URLSearchParams({ known: now?.view.key ?? "", after: String(now?.log.at(-1)?.n ?? 0), have: Object.keys(now?.cards ?? {}).slice(-MAX_HAVE).join() });
-  }, []);
+    return new URLSearchParams({ known: now?.view.key ?? "", after: String(now?.log.at(-1)?.n ?? 0), have: Object.keys(now?.cards ?? {}).slice(-MAX_HAVE).join(), ...(watching && { watch: "1" }) });
+  }, [watching]);
   const take = useCallback(({ view, cards }: DuelUpdate) => {
     const old = latest.current;
     if (old && view.version < old.view.version) return; // an older answer that took longer
@@ -59,13 +60,13 @@ export function useDuel(token: string) {
       if (document.visibilityState === "visible") lastSeen = performance.now();
       // A tab nobody looks at for long stops asking, so it doesn't keep a hosted database awake for days.
       const view = latest.current?.view;
-      if (!abort.signal.aborted && performance.now() - lastSeen < FORGOTTEN_MS) timer = setTimeout(ask, view && !view.solo && view.players.length > 1 && view.status !== "over" ? POLL_MS : SLOW_MS);
+      if (!abort.signal.aborted && performance.now() - lastSeen < FORGOTTEN_MS) timer = setTimeout(ask, view && (watching || !view.solo) && view.players.length > 1 && view.status !== "over" ? POLL_MS : SLOW_MS);
     }
     void ask();
     const onVisible = () => { if (document.visibilityState === "visible") void ask(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { abort.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); };
-  }, [token, query, take]);
+  }, [token, watching, query, take]);
 
   /** One at a time, in the order they were clicked. The answer is the new table. */
   const act = useCallback((action: DuelAction) => {

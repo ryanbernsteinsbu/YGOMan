@@ -4,7 +4,7 @@ import { beforeAll, expect, test } from "vitest";
 import { saveCatalog } from "@/core/catalog";
 import { relatedCards } from "@/core/deck-search";
 import { createDeck } from "@/core/decks";
-import { actInDuel, createDuel, type DuelAction, type DuelViewer, getDuel, listDuelInvites, listDuels, listTokens, pollDuel, type RoomView } from "@/core/duels";
+import { actInDuel, createDuel, type DuelAction, type DuelViewer, getDuel, isCardInDuel, listDuelInvites, listDuels, listTokens, pollDuel, type RoomView } from "@/core/duels";
 import { acceptFriend, getFriendCode, listFriends, requestFriend } from "@/core/friends";
 import { framesOf, replayView } from "@/core/replay-rules";
 import { savePlayedWith } from "@/core/played-with";
@@ -110,7 +110,7 @@ test("browsers are only told what changed, and see who is there", async () => {
   await pollDuel(db, bob, table, null, 0, 102_000);
   expect(((await pollDuel(db, ann, table, first.key, 0, 103_000)) as RoomView).players[1].online).toBe(true);
   await act(bob, table, { type: "leave" });
-  expect((await getDuel(db, table))!.players).toHaveLength(1);
+  expect((await getDuel(db, table, ann))!.players).toHaveLength(1);
   expect((await listTokens(db, "ygo")).map((t) => t.id)).toContain(token);
 });
 
@@ -119,12 +119,12 @@ test("a finished game can be watched again, step by step, until a week later unl
   await act(bob, table, { type: "join" });
   await act(bob, table, { type: "deck", deck: bobDeck });
   for (const who of [ann, bob]) await act(who, table, { type: "ready", ready: true });
-  const { state, replay: token } = (await getDuel(db, table))!;
+  const { state, replay: token } = (await getDuel(db, table, ann))!;
   const seat = state!.chooser;
   const who = [ann, bob][seat];
   const move = (m: Extract<DuelAction, { type: "move" }>["move"]) => act(who, table, { type: "move", as: seat, move: m });
   await move({ do: "first", first: true });
-  const hand = (await getDuel(db, table))!.state!.zones[`${seat}:hand`];
+  const hand = (await getDuel(db, table, ann))!.state!.zones[`${seat}:hand`];
   await move({ do: "play", uid: hand[0].uid, play: 0, to: `${seat}:m3` });
   await move({ do: "look", n: null });
   await move({ do: "unlook", shuffle: true });
@@ -144,7 +144,7 @@ test("a finished game can be watched again, step by step, until a week later unl
   expect(game.cards.toSorted()).toEqual([...new Set(frames.flatMap(({ table: t }) => Object.values(t.zones).flatMap((z) => z.cards.flatMap((c) => c.id ?? []))))].toSorted());
   expect(await isCardInReplay(db, hand[0].id)).toBe(true);
   expect(await isCardInReplay(db, extra[0])).toBe(false);
-  const end = (await getDuel(db, table))!.state!;
+  const end = (await getDuel(db, table, ann))!.state!;
   expect(frames.at(-1)!.table).toEqual(JSON.parse(JSON.stringify(replayView(end))));
   expect(log.map((l) => l.text)).toEqual(end.log.map((l) => l.text));
   expect(frames[2].table.zones[`${seat}:m3`].cards[0].id).toBe(hand[0].id);
@@ -218,4 +218,45 @@ test("related cards share an archetype, and a format leaves out what it doesn't 
   const often = (await relatedCards(db, main[0], null)).groups.at(-1);
   expect(often).toEqual({ name: "Often played with it", ids: [main[5]], shares: { [main[5]]: 0.8 }, decks: 5 }); // not its archetype, and not what every deck plays
   expect((await relatedCards(db, main[5], null)).groups).toEqual([expect.objectContaining({ ids: expect.arrayContaining([main[0], main[1]]) })]);
+});
+
+test("the watch link shows a duel live to anyone, but no hands, no face-down cards and no way in", async () => {
+  // Ann's deck shares no card with Bob's, so a card that shows up says whose secret it was.
+  const deckOf = (who: DuelViewer, cards: number[]) => createDeck(db, who.id, "ygo", "Secret name", "deck", { ...doc(), zones: { main: cards, extra: [], side: [] } });
+  const [anns, bobs] = [main.slice(0, 5), main.slice(5, 10)];
+  const table = await createDuel(db, ann, { deck: await deckOf(ann, anns), format: null, solo: false, against: null, friend: null });
+  const { watch } = await view(table, ann);
+  const watching = async (after = 0) => (await pollDuel(db, null, watch!, null, after)) as RoomView;
+  expect(await watching()).toMatchObject({ status: "waiting", seats: [], table: null, deck: null, watch: null });
+  expect(watch).not.toBe(table);
+  await expect(act(eve, watch!, { type: "join" })).rejects.toThrow(); // it isn't an invitation
+  expect(await pollDuel(db, null, table, null, 0)).toBe("gone"); // and the invitation doesn't work without an account
+  expect((await view(table, eve)).watch).toBeNull(); // only the players pass it on
+
+  await act(bob, table, { type: "join" });
+  await act(bob, table, { type: "deck", deck: await deckOf(bob, bobs) });
+  for (const who of [ann, bob]) await act(who, table, { type: "ready", ready: true });
+  const { chooser } = (await view(table, ann)).table!;
+  const [seat, me] = [chooser, chooser ? bob : ann];
+  const move = (m: Extract<DuelAction, { type: "move" }>["move"]) => act(me, table, { type: "move", as: seat, move: m });
+  await move({ do: "first", first: true });
+  const [set, open] = (await view(table, me)).table!.zones[`${seat}:hand`].cards;
+  await move({ do: "move", uids: [set.uid], to: `${seat}:s1`, up: false });
+  await move({ do: "pose", uid: set.uid, up: false });
+  const secret = await watching();
+  expect(secret.table!.zones[`${seat}:s1`].cards[0]).toMatchObject({ id: null, up: false });
+  for (const id of main) expect(JSON.stringify(secret)).not.toMatch(new RegExp(`"ids?":\\[?${id}\\b`));
+  expect(JSON.stringify(secret)).not.toContain("Secret name");
+  expect(await Promise.all(main.map((id) => isCardInDuel(db, id)))).not.toContain(true); // asking for pictures gives nothing away
+
+  await move({ do: "move", uids: [open.uid], to: `${seat}:m1`, up: true });
+  expect((await watching()).table!.zones[`${seat}:m1`].cards[0].id).toBe(open.id);
+  expect([await isCardInDuel(db, open.id!), await isCardInDuel(db, set.id!)]).toEqual([true, false]);
+  await move({ do: "pose", uid: set.uid, up: true });
+  expect(await isCardInDuel(db, set.id!)).toBe(true);
+
+  await move({ do: "concede" });
+  expect(await watching()).toMatchObject({ status: "over", replay: null }); // a replay would open the hands
+  await act(ann, table, { type: "close" });
+  expect(await pollDuel(db, null, watch!, null, 0)).toBe("gone");
 });

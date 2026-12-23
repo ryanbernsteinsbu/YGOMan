@@ -16,7 +16,7 @@ export default async function Duel({ params }: PageProps<"/duel/[token]">) {
   const { token } = await params;
   const me = await currentUser();
   if (!me) redirect(`/login?next=/duel/${token}`);
-  const duel = await getDuel(db, token);
+  const duel = await getDuel(db, token, me);
   if (!duel) redirect("/duel");
   const { deck, duel: board } = getGame(duel.game);
   if (!board) redirect("/duel");

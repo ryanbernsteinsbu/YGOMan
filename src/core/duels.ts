@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, arrayContains, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db";
 import { card, duel, user } from "@/db/schema";
@@ -8,7 +8,7 @@ import type { DuelBoard } from "@/games/types";
 import { allIds, type Cards, findProblems, MAX_ZONE, switchFormat } from "./deck-rules";
 import { cardsForFormat, getDeck, loadDeckCards } from "./decks";
 import { cubeParts } from "./draft-rules";
-import { boardFor, DuelMove, duelView, playDuel, type Seat, startDuel, type TableView } from "./duel-rules";
+import { boardFor, DuelMove, type DuelState, duelView, playDuel, type Seat, startDuel, type TableView } from "./duel-rules";
 import { UserError } from "./errors";
 import { friendIds } from "./friends";
 import type { Step } from "./replay-rules";
@@ -75,12 +75,15 @@ async function readDeck(db: Db, userId: string, id: number, format: string | nul
   return { game: deck.game, deck: { name: deck.name, format, zones: doc.zones } };
 }
 
+/** What someone without a seat may see. */
+const openCards = (state: DuelState) => [...new Set(cardsIn({ table: duelView(state, [], 0) }))];
+
 /** A new game, and the recording of it. */
 const begin = async (tx: Db, row: Pick<Row, "game">, players: Duelist[]) => {
   const parts = players.map((p) => (p.deck ? partsOf(row.game, p.deck.zones) : { main: [], extra: [] }));
   const chooser: Seat | null = isSolo(players) ? 0 : players[0].lost ? 0 : players[1].lost ? 1 : null;
   const state = startDuel(boardOf(row), [parts[0], parts[1]], chooser, Date.now());
-  return { status: "playing" as const, state, replay: await startReplay(tx, row.game, players, state) };
+  return { status: "playing" as const, state, open: openCards(state), replay: await startReplay(tx, row.game, players, state) };
 };
 
 /** Opens a table with your deck: to test alone, against a second deck if you like, or to wait for a friend. */
@@ -106,9 +109,17 @@ async function checkFriend(db: Db, userId: string, friend: string) {
   if (!await db.$count(user, and(eq(user.id, friend), inArray(user.id, friendIds(db, userId))))) throw new UserError("You can only invite friends. Send others the link.");
 }
 
-export async function getDuel(db: Db, token: string): Promise<Row | null> {
-  return (await db.select().from(duel).where(eq(duel.token, token)))[0] ?? null;
+/** Who opens a watch link, with or without an account. Even a player only sees there what everyone may see. */
+const WATCHER: DuelViewer = { id: "", name: "" };
+/** Without a person, the token is the one for watching. */
+const at = (token: string, me: DuelViewer | null) => eq(me ? duel.token : duel.watch, token);
+
+export async function getDuel(db: Db, token: string, me: DuelViewer | null): Promise<Row | null> {
+  return (await db.select().from(duel).where(at(token, me)))[0] ?? null;
 }
+
+/** People without an account may load pictures of the open cards in a duel, but not find out this way what is in a hand. */
+export const isCardInDuel = async (db: Db, cardId: number) => await db.$count(duel, arrayContains(duel.open, [cardId])) > 0;
 
 export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAction) => db.transaction(async (tx) => {
   const [row] = await tx.select().from(duel).where(eq(duel.token, token)).for("update");
@@ -176,7 +187,7 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
       if (row.replay && row.state.winner === null) await addStep(tx, row.replay, row.state, state);
       if (ended) await endReplay(tx, row.replay, state);
       await save({
-        state, ...(ended && { status: "over", replay: state.turn ? row.replay : null, players: row.players.map((p, seat) => ({ ...p, ready: false, wins: p.wins + Number(seat === state.winner), lost: seat !== state.winner })) }),
+        state, open: openCards(state), ...(ended && { status: "over", replay: state.turn ? row.replay : null, players: row.players.map((p, seat) => ({ ...p, ready: false, wins: p.wins + Number(seat === state.winner), lost: seat !== state.winner })) }),
       });
       return;
     }
@@ -196,19 +207,19 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
 const SEEN_EVERY_MS = 5000;
 const AWAY_MS = 15_000;
 
-/** What a browser asks every second: anything new? `after` is the last line of the log it has. */
-export async function pollDuel(db: Db, me: DuelViewer, token: string, known: string | null, after: number, now = Date.now()) {
-  const [head] = await db.select({ version: duel.version, seen: duel.seen, players: sql<{ id: string }[]>`jsonb_path_query_array(${duel.players}, '$[*].id')` }).from(duel).where(eq(duel.token, token));
+/** What a browser asks every second: anything new? `after` is the last line of the log it has. `me` is null on the link for watching. */
+export async function pollDuel(db: Db, me: DuelViewer | null, token: string, known: string | null, after: number, now = Date.now()) {
+  const [head] = await db.select({ version: duel.version, seen: duel.seen, players: sql<{ id: string }[]>`jsonb_path_query_array(${duel.players}, '$[*].id')` }).from(duel).where(at(token, me));
   if (!head) return "gone";
   const ids = head.players as unknown as string[];
-  if (ids.includes(me.id) && now - (head.seen[me.id] ?? 0) >= SEEN_EVERY_MS) {
+  if (me && ids.includes(me.id) && now - (head.seen[me.id] ?? 0) >= SEEN_EVERY_MS) {
     head.seen[me.id] = now;
     await db.update(duel).set({ seen: sql`${duel.seen} || ${JSON.stringify({ [me.id]: now })}::jsonb` }).where(eq(duel.token, token));
   }
   const online = ids.map((id) => now - (head.seen[id] ?? 0) < AWAY_MS);
   if (`${head.version}.${online.map(Number).join("")}` === known) return "same";
-  const row = await getDuel(db, token);
-  return row ? roomView(db, row, me, online, after) : "gone";
+  const row = await getDuel(db, token, me);
+  return row ? roomView(db, row, me ?? WATCHER, online, after) : "gone";
 }
 
 /** What one person may know about a duel. Decks, hands and face-down cards of others never leave the server. */
@@ -221,6 +232,8 @@ export async function roomView(db: Db, row: Row, me: DuelViewer, online: boolean
     isHost: row.hostId === me.id, solo: isSolo(row.players), format: row.format, formats: formatsOf(row.players),
     players: row.players.map((p, seat) => ({ name: p.name, wins: p.wins, ready: p.ready, hasDeck: p.deck !== null, online: online[seat] ?? false })),
     deck: row.status === "waiting" ? mine?.deck ?? null : null,
+    /** For its players to pass on. */
+    watch: mine ? row.watch : null,
     /** Once a game is over, its players can watch it again. */
     replay: row.status === "over" && mine ? row.replay : null,
     table: row.status !== "waiting" && row.state ? duelView(row.state, seats, after) : null,

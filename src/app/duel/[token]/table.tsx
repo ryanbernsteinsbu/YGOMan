@@ -8,6 +8,7 @@ import Link from "next/link";
 import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useState } from "react";
 import { CardFacts } from "@/app/(app)/decks/[id]/card-tile";
 import { CardImage } from "@/components/card-image";
+import { CopyLink } from "@/components/copy-link";
 import { ThemeButton } from "@/components/theme-button";
 import { useStoredFlag } from "@/components/use-stored-flag";
 import type { DeckCard } from "@/core/deck-rules";
@@ -37,8 +38,10 @@ const EMPTY = { count: 0, cards: [] as SeenCard[] };
 /** What a replay puts on the table: who sits at the bottom, from which line on things are shown happening, and its buttons. */
 interface Playback { seat: Seat; since: number; controls: ReactNode; actions: ReactNode }
 
-export function Table({ duel, table, board, tokens, status, act, playback }: {
+export function Table({ duel, table, board, tokens, status, act, guest = false, playback }: {
   duel: LiveDuel; table: TableView; board: DuelBoard; tokens: Option[]; status: string | null; act: Act; playback?: Playback;
+  /** Has no account, so nothing is offered that needs one. */
+  guest?: boolean;
 }) {
   const { view, cards, log } = duel;
   const { seats, solo } = view;
@@ -120,7 +123,7 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
     ];
   }
 
-  const relatedButton = (card: DeckCard) => card.zone !== null && <button className="btn mb-2 min-h-9!" onClick={() => { closePop(); setRelated(card); }}><Library />Related cards</button>;
+  const relatedButton = (card: DeckCard) => !guest && card.zone !== null && <button className="btn mb-2 min-h-9!" onClick={() => { closePop(); setRelated(card); }}><Library />Related cards</button>;
   /** On small screens there is no room beside the table, so a card is read in its menu. */
   const read = (card: DeckCard | undefined, open = false) => card && (
     <details className="mt-3 border-t border-line pt-2 lg:hidden" open={open}>
@@ -302,7 +305,7 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
       <div className="flex w-full items-end gap-2" {...dropProps(key)}>
         {seat === me && own && <button className="btn min-h-9! shrink-0 px-2.5!" title="Shuffle your hand" aria-label="Shuffle your hand" disabled={!ready || !list.length} onClick={() => send({ do: "shuffle", pile: "hand" })}><Shuffle /></button>}
         <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
-        <ul aria-label={seat === me ? "Your hand" : "Opponent's hand"} className={`flex min-w-0 justify-center gap-0.5 ${seat === me ? "h-[calc(var(--h)*1.1)]" : "h-[calc(var(--h)*0.6)]"}`}>
+        <ul aria-label={!plays ? `${names[seat]}'s hand` : seat === me ? "Your hand" : "Opponent's hand"} className={`flex min-w-0 justify-center gap-0.5 ${seat === me ? "h-[calc(var(--h)*1.1)]" : "h-[calc(var(--h)*0.6)]"}`}>
           {list.map((c, i) => (
             <li key={c.uid} style={{ "--from": `${((list.length - 1) / 2 - i) * 100}%` } as CSSProperties} className={`fx-deal relative min-w-0 last:shrink-0 hover:z-10 ${seat === me ? "w-[calc(var(--h)*0.755)] transition-transform hover:-translate-y-2" : "w-[calc(var(--h)*0.41)]"}`}>
               <HandCard
@@ -341,7 +344,8 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
     >
       <h1 className="sr-only">Duel</h1>
       <aside className="flex min-h-0 flex-col gap-2 max-lg:order-1" aria-label="Card">
-        <div className="flex items-center justify-between"><Link className="btn min-h-9!" href={playback ? "/duel?tab=history" : "/duel"}><ArrowLeft />{playback ? "History" : "Duels"}</Link>
+        <div className="flex items-center justify-between">
+          {guest ? <span className="font-semibold">{playback ? "Replay" : "Watching"}</span> : <Link className="btn min-h-9!" href={playback ? "/duel?tab=history" : "/duel"}><ArrowLeft />{playback ? "History" : "Duels"}</Link>}
           <p className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 text-sm tabular-nums wrap-anywhere lg:hidden">{!table.alone && <><Signal thinking={table.thinking[them]} ok={okOf(them)} />{names[them]} <b>{table.life[them]}</b> · </>}<Signal thinking={table.thinking[me]} ok={okOf(me)} />{names[me]} <b>{table.life[me]}</b></p>
           <span className="flex gap-1"><button className="btn px-2.5!" title={muted ? "Turn sounds on" : "Turn sounds off"} aria-label="Sounds" aria-pressed={!muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button><ThemeButton /></span></div>
         <div className="panel min-h-0 flex-1 overflow-y-auto p-2.5 text-sm max-lg:hidden">
@@ -410,6 +414,7 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
               : <button className={tool} onClick={() => window.confirm("Give up this game?") && send({ do: "concede" })}><Flag />Give up</button>}
           </div>
         )}
+        {view.watch && <CopyLink path={`/watch/${view.watch}`} label="Copy watch link" className="btn min-h-9! justify-self-start text-sm" />}
         {playback?.actions}
         {!plays && !playback && <p className="text-sm text-muted">You&apos;re watching. Hands and face-down cards stay hidden.</p>}
         <Log log={rolled ? log : [] /* it would give the numbers away */} names={names} cards={cards} canTalk={plays} onLook={look} onSay={(text) => void send({ do: "say", text })} />
@@ -418,7 +423,7 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
       {windowKey && opened && (
         <PileWindow
           key={windowKey} hidden={picking !== null} cards={cards} list={inWindow} unseen={opened.pile === "extra" ? zone(windowKey).count - inWindow.length : 0} canDrag={ready} onClose={closeWindow}
-          title={opened.pile ? `${opened.seat === me ? "Your" : `${names[opened.seat!]}'s`} ${pileName(opened.pile)}` : "Materials"}
+          title={opened.pile ? `${plays && opened.seat === me ? "Your" : `${names[opened.seat!]}'s`} ${pileName(opened.pile)}` : "Materials"}
           onOpen={(e, card) => clickCard(e, card, windowKey, zone(windowKey).cards.findIndex((c) => c.uid === card.uid))} onLook={look} onDrag={(e, card) => drag(card.uid)(e)}
         >
           {deckKey && <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-accent" checked={shuffleAfter} onChange={(e) => setShuffleAfter(e.target.checked)} />Shuffle when I close it</label>}
@@ -438,7 +443,7 @@ export function Table({ duel, table, board, tokens, status, act, playback }: {
       )}
       {table.shown && table.shown.n !== closedShow && !solo && !picking && (
         <Shown
-          title={seats.includes(table.shown.by) ? "You are showing" : `${names[table.shown.by]} shows you`} ids={table.shown.ids} cards={cards} canPoint={ready && !seats.includes(table.shown.by)}
+          title={seats.includes(table.shown.by) ? "You are showing" : `${names[table.shown.by]} shows${plays ? " you" : ""}`} ids={table.shown.ids} cards={cards} canPoint={ready && !seats.includes(table.shown.by)}
           onPoint={(index) => void send({ do: "point", shown: table.shown!.n, index })} onLook={look} onClose={() => setClosedShow(table.shown!.n)}
         />
       )}

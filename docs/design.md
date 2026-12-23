@@ -109,7 +109,7 @@ Notes:
 
 ## Duels
 
-- Its own tab. Alone, against nobody or against a second deck you also play, or against a friend by invitation or link. Anyone else with an account and the link can watch. Without an account, the link leads to signing up first.
+- Its own tab. Alone, against nobody or against a second deck you also play, or against a friend by invitation or link. Without an account, the link leads to signing up first.
 - Everything is done by hand, as in Dueling Book: the app moves cards, keeps secrets and writes a log. It checks no rules.
 - `src/core/duel-rules.ts` is the table as pure functions and knows no game. The zones, phases, life points and ways to play a card are data (`duel` in the game module; `src/games/ygo/duel.ts`), so another game brings its own board.
 - It lives in one locked row and browsers ask for changes every second, like drafts. Whoever does something gets the new table back at once.
@@ -125,7 +125,9 @@ Notes:
 - Every game is recorded: the table at the start, then one row per move with what it changed (`replay` and `replay_step`, `src/core/replay-rules.ts`). Old replays keep working when the rules code changes, because nothing is played again.
 - A replay opens once the game is over or was left, so nobody can use it to look into a hand. It shows both hands and face-down cards, but not what is left in the decks and extra decks.
 - Anyone with the link can watch a replay, without an account. They may load the pictures of cards in finished games (`replay.cards`) and no others. The History tab lists your own. Finished games are deleted after 7 days unless one of their players saved them. Old ones are cleared out whenever a game ends.
-- Not built: timers, undo, guests without an account, and Speed or Rush Duel boards.
+- "Copy watch link" gives a second link, with its own token, that lets anyone watch live without an account (`/watch`). It can't be used to join. Whoever opens it, even a player, gets what someone without a seat may see: no hands, no face-down cards, no deck names and no replay link. Cards a player shows and the chat are open. People with an account see the same through the duel's own link once both seats are taken.
+- Pictures follow the same rule: without an account only those of open cards load (`duel.open`, updated with every move), so nobody can find out what is in a hand by asking for pictures.
+- Not built: timers, undo, playing without an account, and Speed or Rush Duel boards.
 
 ## Realize
 

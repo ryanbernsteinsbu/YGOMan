@@ -64,6 +64,13 @@
       "when": 1798055251930,
       "tag": "0008_duel_formats",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798060313867,
+      "tag": "0009_watch_duels",
+      "breakpoints": true
     }
   ]
 }

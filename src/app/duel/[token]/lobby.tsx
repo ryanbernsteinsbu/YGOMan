@@ -41,6 +41,13 @@ export function Lobby({ view, cards, game, friends, decks, act }: { view: RoomVi
             {free.length > 0 && <div className="flex flex-wrap gap-2">{free.map((f) => <button key={f.id} className="btn" onClick={() => act({ type: "invite", userId: f.id })}><UserPlus />Invite {f.name}</button>)}</div>}
           </section>
         )}
+        {view.watch && (
+          <section className="panel grid gap-3 p-4">
+            <h2 className="font-semibold">Let people watch</h2>
+            <CopyLink path={`/watch/${view.watch}`} label="Copy watch link" />
+            <p className="text-sm text-muted">Anyone with this link can watch live, without an account. They can&apos;t join, and hands and face-down cards stay hidden.</p>
+          </section>
+        )}
         {mine && (view.isHost
           ? <button className="btn justify-self-start" onClick={() => window.confirm("Close this duel for everyone?") && act({ type: "close" })}><X />Close duel</button>
           : <button className="btn justify-self-start" onClick={() => act({ type: "leave" })}><LogOut />Leave</button>)}

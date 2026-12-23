@@ -14,8 +14,8 @@ const DICE_MS = 3500; // the first move waits until the dice have landed
 const nothing = async () => false;
 
 /** Plays a finished game on the same table it was played on. */
-export function Replay({ path, first, steps, cards, board, names, seat, save }: {
-  path: string; first: TableView; steps: Step[]; cards: Cards; board: DuelBoard; names: string[]; seat: Seat; save: ReactNode;
+export function Replay({ path, first, steps, cards, board, names, seat, guest, save }: {
+  path: string; first: TableView; steps: Step[]; cards: Cards; board: DuelBoard; names: string[]; seat: Seat; guest: boolean; save: ReactNode;
 }) {
   const { frames, log } = useMemo(() => framesOf(first, steps), [first, steps]);
   const [at, setAt] = useState(0);
@@ -44,7 +44,7 @@ export function Replay({ path, first, steps, cards, board, names, seat, save }: 
   const duel = useMemo(() => ({
     cards, log: log.slice(0, lines),
     view: {
-      key: "", version: 0, status: "over" as const, seats: [], invited: [], isHost: false, solo: false, format: null, formats: [], deck: null, replay: null, table: null,
+      key: "", version: 0, status: "over" as const, seats: [], invited: [], isHost: false, solo: false, format: null, formats: [], deck: null, replay: null, watch: null, table: null,
       players: names.map((name) => ({ name, wins: 0, ready: false, hasDeck: true, online: true })),
     },
   }), [cards, log, lines, names]);
@@ -52,7 +52,7 @@ export function Replay({ path, first, steps, cards, board, names, seat, save }: 
 
   return (
     <Table
-      duel={duel} table={table} board={board} tokens={[]} status={null} act={nothing}
+      duel={duel} table={table} board={board} tokens={[]} status={null} act={nothing} guest={guest}
       playback={{
         seat, since,
         controls: (

@@ -92,7 +92,7 @@ If an update breaks something, choose an older version under **Deployments** in 
 
 ## Good to know
 
-- **Limits.** The free plans allow about 1,000,000 requests a month (Vercel) and 1 GB of data (Neon); the cards take about 0.1 GB. In a draft or a duel, every open page asks for news once a second. So an 8-player draft uses about 29,000 requests an hour, and a duel about 7,200. Occasional games are no problem; the app stops asking when nobody has looked at a tab for 30 minutes.
+- **Limits.** The free plans allow about 1,000,000 requests a month (Vercel) and 1 GB of data (Neon); the cards take about 0.1 GB. In a draft or a duel, every open page asks for news once a second. So an 8-player draft uses about 29,000 requests an hour, and a duel about 7,200, plus 3,600 for everyone who watches it. Occasional games are no problem; the app stops asking when nobody has looked at a tab for 30 minutes.
 - **Slow first page.** Neon sleeps after 5 quiet minutes. The next visit then takes a little longer.
 - **Backups.** The free plan can only go back 6 hours. For your own copy, run this now and then with the same connection string: `pg_dump "postgresql://…" > backup.sql`
 - **Starts empty.** Decks and cubes from your computer don't move along. Download them as YDK and import them online.

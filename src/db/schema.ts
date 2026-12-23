@@ -233,8 +233,10 @@ export const sharedDeck = pgTable("shared_deck", {
 
 /** Two people, or one person testing, playing with their decks by hand. Works like a draft: one row, locked and written whole. */
 export const duel = pgTable("duel", {
-  /** Also the link that lets people join or watch. */
+  /** Also the link that lets people with an account join or watch. */
   token: text().primaryKey(),
+  /** The link that only lets people watch, even without an account. It must not give away the other one. */
+  watch: text().notNull().unique().default(sql`gen_random_uuid()::text`),
   hostId: userId(),
   game: text().notNull(),
   status: text().$type<"waiting" | "playing" | "over">().notNull().default("waiting"),
@@ -244,6 +246,8 @@ export const duel = pgTable("duel", {
   /** Both decks have to be legal in it. null plays without a banlist. */
   format: text(),
   state: jsonb().$type<DuelState>(),
+  /** Every card that everyone at the table can see now or in the log. People without an account may load pictures of these. */
+  open: integer().array().notNull().default([]),
   /** Where this game is being recorded. */
   replay: text(),
   version: integer().notNull().default(1),
