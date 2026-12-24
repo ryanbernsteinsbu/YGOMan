@@ -60,7 +60,7 @@ const databases = (names: string[]) => {
   return ["cards.cdb", ...rest, "goat-entries.cdb", "cards-unofficial.cdb"];
 };
 
-function readCards(file: string): RuleCard[] {
+export function readCards(file: string): RuleCard[] {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const rows = db.prepare("select d.*, t.* from datas d join texts t on t.id = d.id");

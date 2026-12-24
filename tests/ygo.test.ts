@@ -2,13 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { games } from "@/games";
 import { ygo } from "@/games/ygo";
-import { buildCatalog, type YgoproCard } from "@/games/ygo/catalog";
+import { buildCatalog, missingTokens, type YgoproCard } from "@/games/ygo/catalog";
 import { parseErrata, textOn } from "@/games/ygo/errata";
 import { addPrintedTexts, parseLimits } from "@/games/ygo/formats";
 import { PICTURES } from "@/games/ygo/icons";
 import { csv, ydk, ydke } from "@/games/ygo/lists";
 import type { TcgProduct } from "@/games/tcgplayer";
 import { newDecks } from "@/games/ygo/popular";
+import type { RuleCard } from "@/games/ygo/rules";
 
 const card = (id: number, name: string, codes: string[] = [], more: Partial<YgoproCard> = {}): YgoproCard => ({
   id, name, humanReadableCardType: "Effect Monster", frameType: "effect", desc: "Text", race: "Dragon", attribute: "DARK", typeline: ["Dragon", "Effect"],
@@ -228,4 +229,12 @@ test("old formats show the text a card had in their time", () => {
   addPrintedTexts(cards, new Map([["29071332", "Armory Arm"]]), new Map([["Armory Arm", prints]]), days);
   expect(cards[0].formats.edison).toMatchObject({ limit: 3, text: prints[2].text, note: expect.not.stringContaining("today") });
   expect(cards[0].formats.tcg.text).toBeUndefined();
+});
+
+test("tokens YGOPRODeck leaves out come from Project Ignis", () => {
+  const rule = (code: number, name: string, alias = 0, type = 0x4011) => ({ code, name, alias, type, race: "8388608" }) as RuleCard; // a Wyrm
+  const known = { id: 5, card_images: [{ id: 5 }, { id: 6 }] } as YgoproCard;
+  const found = missingTokens([known], [rule(5, "Sheep Token"), rule(6, "Sheep Token"), rule(7, "Swordsoul Token"), rule(8, "Swordsoul Token", 7), rule(9, "Command Duel 1"), rule(10, "Not a Token", 0, 0x21)]);
+  expect(found.map((c) => [c.id, c.race])).toEqual([[7, "Wyrm"]]);
+  expect(buildCatalog(found, []).cards[0]).toMatchObject({ name: "Swordsoul Token", formats: {}, attributes: { frame: "token", kind: "Other" } });
 });

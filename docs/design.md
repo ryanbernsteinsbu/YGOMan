@@ -110,7 +110,7 @@ Notes:
 ## Duels
 
 - Its own tab. Alone, against nobody or against a second deck you also play, or against a friend by invitation or link. Without an account, the link leads to signing up first.
-- Everything is done by hand, as in Dueling Book: the app moves cards, keeps secrets and writes a log. It checks no rules.
+- Played by hand or automatically; whoever starts the duel chooses. By hand is like Dueling Book: the app moves cards, keeps secrets and writes a log. It checks no rules. "Automatic duels" below has the other way.
 - `src/core/duel-rules.ts` is the table as pure functions and knows no game. The zones, phases, life points and ways to play a card are data (`duel` in the game module; `src/games/ygo/duel.ts`), so another game brings its own board.
 - It lives in one locked row and browsers ask for changes every second, like drafts. Whoever does something gets the new table back at once.
 - Each player is only sent what they may know (`duelView`). Hands, decks, face-down cards and the extra deck of the other player leave the server as a number or a card back. Your own deck is only sent while you look through it, and the other player sees that in the log.
@@ -128,6 +128,19 @@ Notes:
 - "Copy watch link" gives a second link, with its own token, that lets anyone watch live without an account (`/watch`). It can't be used to join. Whoever opens it, even a player, gets what someone without a seat may see: no hands, no face-down cards, no deck names and no replay link. Cards a player shows and the chat are open. People with an account see the same through the duel's own link once both seats are taken.
 - Pictures follow the same rule: without an account only those of open cards load (`duel.open`, updated with every move), so nobody can find out what is in a hand by asking for pictures.
 - Not built: timers, undo, playing without an account, and Speed or Rush Duel boards.
+
+### Automatic duels
+
+- The game knows the rules and card effects, and only offers what is allowed. The engine is EDOPro's (`ocgcore-wasm`), and the card scripts, values and texts are Project Ignis's. Their rulings are the standard: where a script differs from an official ruling, the duel follows the script.
+- **A duel is a seed plus the answers so far** (`duel.ruled`). The engine keeps nothing else, so any server can pick up a duel by playing it again (`withEngine` in `src/games/ygo/engine.ts`). The last few running duels stay in memory, so that is rarely needed.
+- `src/games/ygo/referee.ts` turns what the engine says into the same table, log and effects the manual duel has, and its questions into an `Ask`. The core knows no game: it only passes answers to the module's `referee`. In tests, the table is compared with the engine's after every step.
+- One question at a time (`table.ask`). Only the player who is asked gets it, and it names no card that player can't see. Everyone else only learns who is being waited for. An answer carries the question's number, so a double click or an old page can't answer the next one.
+- What lies on the table is chosen on the table: cards with a bright edge, and zones. Everything else opens a window (`asking.tsx`).
+- "Ask me to respond" has three settings. "When it matters" skips the moments where nothing just happened, "Always" asks whenever something could be activated, and "Only for my own triggers" skips every response to the other player. When something has to be activated, the question always comes.
+- Modern duels follow today's rules. Edison and GOAT follow Master Rule 1, with the old card versions the app has for those formats. Cards that worked differently but have no old version follow today's text, and their player reads that in the log when the game starts.
+- `npm run import` and `npm run update` fetch the scripts and store them in `rule_file`. Only changed files are saved, under a new release number, and a running duel keeps the release it began with. A card without a script can't be used in an automatic duel yet, and the message names it.
+- Not built: a computer opponent, and correcting scripts by hand.
+- The engine and the scripts are AGPL-3.0, so everyone who uses the site must be able to get the app's source. The link is on the duel page.
 
 ## Realize
 
@@ -178,7 +191,7 @@ See `GameModule` in `src/games/types.ts`. Everything the deckbuilder shows comes
 
 - Card details come from YGOPRODeck: 14,752 cards in one 25 MB request.
 - Printings, codes and prices come from TCGplayer, through its public daily copy TCGCSV: 46,728 printings matched.
-- 285 numbered products (0.6%) match no card and are listed in `unmatched.txt` on each import. Most are tokens, German editions and Speed Duel skill cards.
+- 279 numbered products (0.6%) match no card and are listed in `unmatched.txt` on each import. Most are German editions, tokens and Speed Duel skill cards.
 - 550 cards have no TCGplayer printing, so they can be viewed but not added.
 - Archetypes: a card belongs to every archetype in its name, plus those its text says it is treated as, plus YGOPRODeck's own label (`archetypes.ts`). Checked against EDOPro's list, 98% of what this finds is right. It misses some where only part of a word matches, such as "Evilswarm" for "lswarm".
 - Images are downloaded once, when first viewed, at a limited rate, and served from our server. Their rules forbid repeated hotlinking.

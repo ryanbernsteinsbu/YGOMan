@@ -112,3 +112,11 @@ test("testing alone: against nobody the turn comes back by itself, and another d
   await actInDuel(db, ann, table, { type: "move", as: 0, move: { do: "concede" } });
   expect((await view(table, ann)).table).toMatchObject({ winner: 1, ask: null });
 });
+
+test("a player is told which of their cards follow today's text instead of the format's", async () => {
+  const [elf] = await db.select().from(card).where(eq(card.externalId, "69140098"));
+  await db.update(card).set({ formats: { ...elf.formats, tcg: { limit: 3, note: "Worked differently." } } }).where(eq(card.id, elf.id));
+  const solo = await createDuel(db, ann, { deck: annDeck, format: null, solo: true, against: null, friend: null, automatic: true });
+  const [row] = await db.select().from(duel).where(eq(duel.token, solo));
+  expect(row.state!.log.filter((l) => l.text.includes("today's text"))).toEqual([expect.objectContaining({ by: 0, ids: [elf.id], only: 0 })]);
+});

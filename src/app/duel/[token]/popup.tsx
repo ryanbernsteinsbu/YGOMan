@@ -36,8 +36,8 @@ export function Menu({ groups, done }: { groups: Group[]; done: () => void }) {
     <div key={i} className="mt-2 first:mt-0">
       {g.name && <h3 className="mb-1 text-xs text-muted">{g.name}</h3>}
       <div className={g.name ? "flex flex-wrap gap-1" : "grid gap-1"}>
-        {g.items.map(({ label, icon: Icon, run, main }) => (
-          <button key={label} type="button" className={g.name ? "chip" : `btn min-h-9! justify-start! gap-2.5! text-left ${main ? "border-accent!" : ""}`} onClick={() => { done(); run(); }}>{Icon && <Icon aria-hidden />}{label}</button>
+        {g.items.map(({ label, icon: Icon, run, main }, n) => (
+          <button key={n} type="button" className={g.name ? "chip" : `btn min-h-9! justify-start! gap-2.5! text-left ${main ? "border-accent!" : ""}`} onClick={() => { done(); run(); }}>{Icon && <Icon aria-hidden />}{label}</button>
         ))}
       </div>
     </div>

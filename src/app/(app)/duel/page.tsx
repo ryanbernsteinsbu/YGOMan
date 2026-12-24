@@ -38,14 +38,14 @@ export default async function Duels({ searchParams }: PageProps<"/duel">) {
   return (
     <>
       {head}
-      <p className="mt-5 text-muted">Play full games with your decks. You move every card yourself. Only the banlist is checked, and not the rules of the game.</p>
+      <p className="mt-5 text-muted">Play full games with your decks, alone or against a friend.</p>
       {invites.length > 0 && (
         <ul className="panel mt-5 divide-y divide-line border-accent">
           {invites.map((i) => <li key={i.token} className="flex items-center justify-between gap-3 p-3"><span><b>{i.hostName}</b> wants to duel you.</span><Link className="btn-main" href={`/duel/${i.token}`}>Open</Link></li>)}
         </ul>
       )}
       {playable.length
-        ? <NewDuel decks={playable} formats={Object.fromEntries(playable.map((d) => [d.game, getGame(d.game).deck.formats.map(({ id, name }) => ({ id, name }))]))} friends={friends.map(({ id, name, online }) => ({ id, name, online }))} preferred={Number(deck) || null} opponent={friends.find((f) => f.id === friend)?.id ?? null} />
+        ? <NewDuel automatic={[...new Set(playable.map((d) => d.game))].filter((game) => getGame(game).referee)} decks={playable} formats={Object.fromEntries(playable.map((d) => [d.game, getGame(d.game).deck.formats.map(({ id, name }) => ({ id, name }))]))} friends={friends.map(({ id, name, online }) => ({ id, name, online }))} preferred={Number(deck) || null} opponent={friends.find((f) => f.id === friend)?.id ?? null} />
         : <p className="panel mt-5 p-4">You need a deck with cards first. <Link className="link" href="/decks">Make or import one</Link>.</p>}
       {duels.length > 0 && (
         <section className="mt-8">

@@ -144,7 +144,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
 
   // Saved first, because the duel reads the deck from the server.
   const test = () => { setMessage(null); server.run(
-    async () => (await saving.save()) ? createDuel({ deck: deck.id, format: rules, solo: true, against: null, friend: null }) : { ok: false, error: "Your latest changes couldn't be saved, so they can't be tested yet." },
+    async () => (await saving.save()) ? createDuel({ deck: deck.id, format: rules, solo: true, against: null, friend: null, automatic: false }) : { ok: false, error: "Your latest changes couldn't be saved, so they can't be tested yet." },
     (token) => router.push(`/duel/${token}`),
   ); };
 

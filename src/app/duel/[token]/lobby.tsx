@@ -19,7 +19,7 @@ export function Lobby({ view, cards, game, friends, decks, act }: { view: RoomVi
       <div className="grid gap-4">
         <section className="panel p-4">
           <h2 className="font-semibold">Players</h2>
-          <p className="text-sm text-muted">Format: {game.formats.find((f) => f.id === view.format)?.name ?? "No banlist"}</p>
+          <p className="text-sm text-muted">Format: {game.formats.find((f) => f.id === view.format)?.name ?? "No banlist"}{view.automatic && " · Plays by the rules automatically"}</p>
           <ul className="mt-2 divide-y divide-line">
             {view.players.map((p, i) => (
               <li key={i} className="flex min-h-12 items-center justify-between gap-2">

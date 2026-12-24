@@ -114,7 +114,16 @@ const begin = async (tx: Db, row: Pick<Row, "game" | "automatic">, players: Duel
   }
   const chooser: Seat | null = isSolo(players) ? 0 : players[0].lost ? 0 : players[1].lost ? 1 : null;
   const state = startDuel(boardOf(row), [parts[0], parts[1]], chooser, Date.now());
-  if (row.automatic) state.ruled = true;
+  if (row.automatic) {
+    state.ruled = true;
+    // The scripts of these cards do what today's text says. Only their player is told that they have them.
+    for (const seat of [0, 1] as const) {
+      const format = players[seat].deck?.format;
+      const cards = format ? await loadDeckCards(tx, [...parts[seat].main, ...parts[seat].extra]) : {};
+      const ids = Object.values(cards).filter((c) => c.formats[format!]?.note).map((c) => c.id);
+      if (ids.length) state.log.push({ n: ++state.logged, by: seat, text: "plays with today's text of cards that worked differently in this format: %", ids, only: seat });
+    }
+  }
   return { ruled: null, status: "playing" as const, state, open: openCards(state), replay: await startReplay(tx, row.game, players, state) };
 };
 

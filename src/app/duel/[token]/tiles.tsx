@@ -22,7 +22,12 @@ export interface TileProps {
   onDragStart: (e: DragEvent<HTMLElement>) => void;
   /** Changes each time it is targeted. */
   target?: number;
+  /** Something can be done with it right now, or it is already chosen for that. */
+  mark?: Mark;
 }
+export type Mark = "can" | "chosen";
+const MARKS = { can: "rounded-md ring-3 ring-accent shadow-[0_0_0.8rem_0.15rem_var(--color-accent)]", chosen: "rounded-md ring-4 ring-[#ffd34d] shadow-[0_0_0.8rem_0.2rem_#ffd34d]" };
+const marked = (mark?: Mark) => (mark === "chosen" ? ", chosen" : mark ? ", can be chosen" : "");
 
 const nameOf = (card: SeenCard, cards: Cards) => (card.id === null ? "Face-down card" : `${cards[card.id]?.name ?? "Card"}${card.up ? "" : ", face-down"}`);
 
@@ -53,10 +58,10 @@ const Target = ({ n }: { n: number }) => (
 );
 
 /** A card in a hand, a pile or a list. Its owner sees its face even if it is face-down. */
-export function HandCard({ card, cards, draggable, onOpen, onLook, onDragStart, target, className = "" }: TileProps & { className?: string }) {
+export function HandCard({ card, cards, draggable, onOpen, onLook, onDragStart, target, mark, className = "" }: TileProps & { className?: string }) {
   return (
     <button
-      type="button" data-uid={card.uid} draggable={draggable} aria-label={nameOf(card, cards)} className={`relative block cursor-pointer ${className}`}
+      type="button" data-uid={card.uid} draggable={draggable} aria-label={nameOf(card, cards) + marked(mark)} className={`relative block cursor-pointer ${className} ${mark ? MARKS[mark] : ""}`}
       onClick={onOpen} onPointerEnter={onLook} onFocus={onLook} onDragStart={onDragStart}
     >
       {card.id === null ? <Back className="w-full" /> : <CardImage cardId={card.id} sizes={SMALL} />}
@@ -66,18 +71,18 @@ export function HandCard({ card, cards, draggable, onOpen, onLook, onDragStart, 
 }
 
 /** A card in a zone, with its materials showing behind it. */
-export function FieldCard({ card, materials, cards, board, draggable, onOpen, onLook, onDragStart, target, mine, stats }: TileProps & { materials: SeenCard[]; board: DuelBoard; mine: boolean; stats: boolean }) {
+export function FieldCard({ card, materials, cards, board, draggable, onOpen, onLook, onDragStart, target, mark, mine, stats }: TileProps & { materials: SeenCard[]; board: DuelBoard; mine: boolean; stats: boolean }) {
   const face = (c: SeenCard, down = false) => (c.id === null || down ? <Back className="w-full" /> : <CardImage cardId={c.id} sizes={SMALL} />);
   return (
     <button
       type="button" data-uid={card.uid} draggable={draggable} className="relative isolate grid size-full cursor-pointer place-items-center rounded-lg"
-      aria-label={`${nameOf(card, cards)}${card.turned ? `, ${board.positions[1]}` : ""}${materials.length ? `, ${materials.length} materials` : ""}${mine ? "" : ", your opponent's"}`}
+      aria-label={`${nameOf(card, cards)}${card.turned ? `, ${board.positions[1]}` : ""}${materials.length ? `, ${materials.length} materials` : ""}${mine ? "" : ", your opponent's"}${marked(mark)}`}
       onClick={onOpen} onPointerEnter={onLook} onFocus={onLook} onDragStart={onDragStart}
     >
       {materials.slice(0, 4).map((m, i) => (
         <span key={m.uid} className="absolute w-(--cw)" style={{ transform: `translate(${(i + 1) * 7}%, ${(i + 1) * -2}%)`, zIndex: -i - 1 }}>{face(m)}</span>
       ))}
-      <span className={`relative block w-(--cw) shadow-md transition-transform ${card.turned ? "rotate-90 max-lg:scale-75" : ""}`}>
+      <span className={`relative block w-(--cw) shadow-md transition-transform ${card.turned ? "rotate-90 max-lg:scale-75" : ""} ${mark ? MARKS[mark] : ""}`}>
         {face(card, !card.up)}
         {/* Only its controller is sent the face of a set card, so they can tell theirs apart. Turned cards are shrunk to fit on small screens, but this picture isn't. */}
         {!card.up && card.id !== null && <CardImage cardId={card.id} className={`absolute! top-1/2 left-1/2 w-[calc(var(--cw)*0.7)] -translate-1/2 lg:w-[calc(var(--cw)*0.9)] opacity-85 ${card.turned ? "max-lg:scale-[1.333]" : ""}`} />}

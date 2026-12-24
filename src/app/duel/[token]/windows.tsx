@@ -6,10 +6,11 @@ import { CardImage } from "@/components/card-image";
 import type { Cards, DeckCard } from "@/core/deck-rules";
 import type { Related } from "@/core/deck-search";
 import type { SeenCard } from "@/core/duel-rules";
-import { Back, HandCard } from "./tiles";
+import { Back, HandCard, type Mark } from "./tiles";
 
 /** The cards of one pile, above the table. The table stays usable, so a card can be dragged out. */
-export function PileWindow({ title, cards, list, unseen, hidden, canDrag, onOpen, onLook, onDrag, onClose, caption, empty = "Empty", children }: {
+export function PileWindow({ title, cards, list, unseen, hidden, canDrag, onOpen, onLook, onDrag, onClose, caption, empty = "Empty", markOf, children }: {
+  markOf?: (uid: number) => Mark | undefined;
   /** Written under a card. */
   caption?: (id: number | null) => string | undefined;
   /** What it says without any cards. */
@@ -33,10 +34,10 @@ export function PileWindow({ title, cards, list, unseen, hidden, canDrag, onOpen
         <div className="ml-auto flex flex-wrap items-center gap-2 text-sm">{children}<button className="btn min-h-8!" onClick={onClose}><X />Close</button></div>
       </div>
       {shown.length || (unseen && !wanted) ? (
-        <ul className="grid min-h-0 grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1.5 overflow-y-auto">
+        <ul className="grid min-h-0 grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1.5 overflow-y-auto p-1">
           {shown.map((c) => (
             <li key={c.uid} className={c.up || c.id === null ? "" : "opacity-90"}>
-              <HandCard card={c} cards={cards} draggable={canDrag} className="w-full" onOpen={(e) => onOpen(e, c)} onLook={() => onLook(c.id)} onDragStart={(e) => onDrag(e, c)} />
+              <HandCard card={c} cards={cards} mark={markOf?.(c.uid)} draggable={canDrag} className="w-full" onOpen={(e) => onOpen(e, c)} onLook={() => onLook(c.id)} onDragStart={(e) => onDrag(e, c)} />
               {caption && <span className="block text-center text-xs tabular-nums">{caption(c.id)}</span>}
             </li>
           ))}

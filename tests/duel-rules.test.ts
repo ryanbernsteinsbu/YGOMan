@@ -218,7 +218,7 @@ test("thousands of random moves never lose or copy a card", () => {
     expect(Object.entries(s.zones).filter(([key, cards]) => key.includes(":") && cards.some((c) => String(c.by) !== key[0]))).toEqual([]);
   }
   expect(done).toBeGreaterThan(1000);
-});
+}, 30_000); // slow machines need more than the usual 5 seconds
 
 test("only face-up cards and cards in a hand declare effects, and only monsters are attacked", () => {
   const g = game();

@@ -1,12 +1,13 @@
 import path from "node:path";
 import { z } from "zod";
-import { cachedJson } from "../download";
+import { cachedFile, cachedJson } from "../download";
 import { loadSetDays, loadTcgplayer, type TcgProduct } from "../tcgplayer";
 import type { Catalog, CatalogCard } from "../types";
 import { archetypeFinder } from "./archetypes";
 import { type Errata, loadErrata } from "./errata";
 import { addPrintedTexts, type Backup, type CardLimits, loadLimits, loadOldTexts, type OldText, withVersions } from "./formats";
 import type { YgoAttributes } from "./index";
+import { readCards, type RuleCard } from "./rules";
 
 const Cards = z.object({
   data: z.array(z.object({
@@ -37,6 +38,9 @@ export async function loadCatalog(cacheDir: string): Promise<Catalog<YgoAttribut
   const cards = Cards.parse(
     await cachedJson("https://db.ygoprodeck.com/api/v7/cardinfo.php?misc=yes&format=genesys", path.join(cacheDir, "genesys-cards.json")),
   ).data;
+  const file = path.resolve(cacheDir, "cards.cdb");
+  await cachedFile("https://raw.githubusercontent.com/ProjectIgnis/BabelCDB/master/cards.cdb", file);
+  cards.push(...missingTokens(cards, readCards(file)));
   const [goat, tcg, ocg, oldTexts] = await Promise.all([loadLimits("GOAT", cacheDir), loadLimits("0TCG", cacheDir), loadLimits("OCG", cacheDir), loadOldTexts(cacheDir)]);
   const shops = path.join(cacheDir, "tcgplayer");
   const catalog = buildCatalog(cards, await loadTcgplayer(2, shops), goat, oldTexts, { tcg, ocg });
@@ -45,6 +49,21 @@ export async function loadCatalog(cacheDir: string): Promise<Catalog<YgoAttribut
   const errata: Errata = await loadErrata(played, cacheDir);
   addPrintedTexts(catalog.cards, names, errata, await loadSetDays(2, shops));
   return catalog;
+}
+
+const TOKEN = 0x4000;
+const RACES = [
+  "Warrior", "Spellcaster", "Fairy", "Fiend", "Zombie", "Machine", "Aqua", "Pyro", "Rock", "Winged Beast", "Plant", "Insect", "Thunder", "Dragon", "Beast", "Beast-Warrior",
+  "Dinosaur", "Fish", "Sea Serpent", "Reptile", "Psychic", "Divine-Beast", "Creator-God", "Wyrm", "Cyberse", "Illusion",
+];
+/** YGOPRODeck lists only some of the tokens that cards make, but has pictures of nearly all. Project Ignis has them all. */
+export function missingTokens(cards: YgoproCard[], all: RuleCard[]): YgoproCard[] {
+  const known = new Set(cards.flatMap((c) => [c.id, ...c.card_images.map((i) => i.id)]));
+  const picture = (id: number, folder: string) => `https://images.ygoprodeck.com/images/${folder}/${id}.jpg`;
+  return all.filter((c) => c.type & TOKEN && !c.alias && c.name.endsWith("Token") && !known.has(c.code)).map((c) => ({
+    id: c.code, name: c.name, humanReadableCardType: "Token", frameType: "token", desc: "This card can be used as a Token.", race: RACES[BigInt(c.race).toString(2).length - 1] ?? "",
+    card_images: [{ id: c.code, image_url: picture(c.code, "cards"), image_url_small: picture(c.code, "cards_small") }],
+  }));
 }
 
 const normalise = (s: string) =>
