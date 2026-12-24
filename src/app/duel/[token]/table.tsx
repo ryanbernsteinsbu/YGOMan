@@ -375,7 +375,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
     return (
       <div
         key={key} style={at(locate(key))} {...dropProps(key)}
-        className={`relative m-[2%] grid place-items-center rounded-lg border ${fits ? `border-2 border-accent ${picked.includes(zoneAt) ? "bg-accent/60" : "bg-accent/25"}` : card && shared ? (card.by === me ? "border-accent/70" : "border-danger/70") : "border-line bg-panel/50"}`}
+        className={`slot relative m-[2%] grid place-items-center rounded-lg border ${fits ? `border-2 border-accent ${picked.includes(zoneAt) ? "bg-accent/60" : "bg-accent/25"}` : card && shared ? (card.by === me ? "border-accent/70" : "border-danger/70") : "border-line bg-panel/50"}`}
       >
         {card ? (
           <FieldCard
@@ -395,7 +395,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
     const showsTop = top && (pile === "grave" || pile === "banished" || top.up);
     const can = clickable && ask!.picks.some((p) => p.uid && p.zone === key);
     return (
-      <div key={key} style={at(locate(key))} {...dropProps(key)} className={`relative m-[2%] grid place-items-center rounded-lg border ${can ? "border-2 border-accent bg-accent/25 shadow-[0_0_0.8rem_0.15rem_var(--color-accent)]" : "border-dashed border-line"}`}>
+      <div key={key} style={at(locate(key))} {...dropProps(key)} className={`slot relative m-[2%] grid place-items-center rounded-lg border ${can ? "border-2 border-accent bg-accent/25 shadow-[0_0_0.8rem_0.15rem_var(--color-accent)]" : "border-dashed border-line"}`}>
         <button data-pile={key} className="grid size-full cursor-pointer place-items-center disabled:cursor-default" aria-label={`${seat === me ? "Your" : "Opponent's"} ${pileName(pile)}, ${count} cards${can ? ", something can be done" : ""}`} onPointerEnter={() => { if (showsTop) look(top.id); }} onClick={(e) => (picking ? undefined : pileMenu(e.currentTarget.getBoundingClientRect(), seat, pile))}>
           {count > 0 && <span className="w-(--cw)" style={stack(count)}>{showsTop && top.id !== null && top.up ? <CardImage cardId={top.id} sizes={SMALL} /> : <Back />}</span>}
           {!count && <span className="px-1 text-center text-[0.6rem] leading-tight text-muted/60">{pileName(pile)}</span>}

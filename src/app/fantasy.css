@@ -1,0 +1,110 @@
+/*
+ * The dark fantasy theme: a dungeon of weathered stone, worn silver, dried blood and bones. It only restyles what the
+ * other themes have, so every page works the same. Nothing in fantasy/ is loaded unless someone uses it.
+ * The pictures in fantasy/ were made for this app.
+ */
+html[data-theme="fantasy"] {
+  color-scheme: dark;
+  --bg: #0b0b0b;
+  --panel: #161616;
+  --line: #45433f;
+  --ink: #dcd8d0;
+  --muted: #a29d94;
+  --accent: #b9bfc9;
+  --on-accent: #131416;
+  --danger: #dc7468;
+  --pile: #6f6b66;
+  scrollbar-color: #5b5954 #0b0b0b;
+
+  /* This book face has small letters, so they are drawn as large as in the other themes. */
+  body { font-family: var(--font-book), serif; font-size-adjust: 0.49; font-feature-settings: "lnum"; }
+  /* The wall stands still behind the page: cold light from above, embers below. */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse 60% 45% at 50% -5%, rgb(190 200 215 / 0.16), transparent), radial-gradient(ellipse 80% 30% at 50% 108%, rgb(120 34 26 / 0.3), transparent), radial-gradient(ellipse at 50% 40%, transparent 30%, rgb(0 0 0 / 0.75)), url("./fantasy/wall.webp") 50% 0 / 720px;
+  }
+
+  h1 {
+    font: 400 2.2rem/1.25 var(--font-carved), serif; color: transparent;
+    background: linear-gradient(rgb(255 255 255 / 0.25), transparent 40%, rgb(0 0 0 / 0.6)), url("./fantasy/steel.webp") 0 0 / 180px; background-clip: text; filter: drop-shadow(0 1px 0 #000) drop-shadow(0 3px 3px #000);
+  }
+  h2, h3, legend, th { font-family: var(--font-carved), serif; font-weight: 400; font-size-adjust: none; color: #c6cad1; text-shadow: 0 1px 0 #000, 0 2px 4px #000; }
+  :is(h2, h3) :is(span, label, button) { font-family: var(--font-book), serif; font-size-adjust: 0.49; }
+
+  /* Panels and windows: a slender rail of chipped, silvery stone with horned corners. It is drawn over the edge of the padding, so nothing moves. */
+  .panel, dialog, .rounded-xl:is(.border, .border-2) {
+    border-color: transparent; border-radius: 3px; background-image: url("./fantasy/slate.webp"); background-size: 256px;
+    border-image: url("./fantasy/frame.webp") 132 / 40px / 12px round; box-shadow: 0 10px 28px rgb(0 0 0 / 0.7), inset 0 0 40px rgb(0 0 0 / 0.7);
+  }
+  /* A crest stands on top, except where it would be cut off or would crowd something small. */
+  .panel:is(.p-3, .p-4, .p-5, .divide-y):not([class*="overflow"], [class*="absolute"], [class*="fixed"], [class*="sticky"], label) {
+    position: relative;
+    &::before { content: ""; position: absolute; bottom: calc(100% - 7px); left: 50%; width: min(50%, 150px); aspect-ratio: 212 / 42; translate: -50%; pointer-events: none; background: url("./fantasy/peak.webp") 0 0 / 100% 100%; }
+  }
+  /* Room for the crest under text and buttons. */
+  p + .panel, fieldset + .grid, details.panel, .panel:is(.mt-2, .mt-3), .grid.mt-3:has(> .panel, > .grid > .panel) { margin-top: 1.6rem; }
+  @media (width < 64rem) { div + section.panel.p-4 { margin-top: 1rem; } }
+  /* What other themes say with the colour of the edge, here is a glow around the frame. */
+  .panel:is(.border-accent, :hover:is([class*="hover:border-accent"]), :focus-within:is([class*="focus-within:border-accent"]), :has(:checked):is([class*="has-checked:border-accent"])) { box-shadow: 0 0 22px 4px rgb(205 215 235 / 0.42), inset 0 0 40px rgb(190 205 235 / 0.16); }
+  .panel:is(.border-danger, [class*="border-danger/"]) { box-shadow: 0 0 22px 4px rgb(190 40 30 / 0.75), inset 0 0 40px rgb(150 25 20 / 0.45); }
+  .panel:has(> table) { border-width: 11px; } /* its sticky head would cover the frame */
+  thead { background-image: url("./fantasy/slate.webp"); background-size: 256px; }
+  .panel:is(.size-14, .h-14, .min-h-10) { border-image: url("./fantasy/button.webp") 60 / 16px / 1px stretch; box-shadow: none; }
+  /* The coloured counts of a deck are worn paint on stone. */
+  .size-14.rounded-lg.text-white { border-radius: 0; border-image: url("./fantasy/button.webp") 60 / 16px / 1px stretch; box-shadow: inset 0 0 16px 2px #000; filter: saturate(0.6) brightness(0.9); text-shadow: 0 1px 2px #000; }
+  /* Prompts in a duel stay see-through. */
+  .bg-panel\/60 { background-image: none; background-color: rgb(14 14 14 / 0.62); box-shadow: 0 10px 28px rgb(0 0 0 / 0.55); &.rounded-lg { border-color: transparent; border-radius: 0; border-image: url("./fantasy/frame.webp") 132 / 30px / 9px round; } }
+
+  .btn, .btn-main, .btn-danger, .chip {
+    border-color: transparent; border-radius: 0; border-image: url("./fantasy/button.webp") 60 / 16px / 1px stretch;
+    background: linear-gradient(rgb(255 255 255 / 0.1), transparent 45%, rgb(0 0 0 / 0.45)), url("./fantasy/slab.webp") 0 0 / 200px;
+    color: var(--ink); text-shadow: 0 1px 0 #000, 0 0 5px #000; transition: filter 0.15s;
+    &:hover:not(:disabled) { opacity: 1; filter: brightness(1.35); }
+    &:active:not(:disabled) { filter: brightness(0.8); }
+  }
+  .btn-main, .chip:is([aria-pressed="true"], [aria-selected="true"]), nav a[aria-current="page"] { background: linear-gradient(rgb(255 255 255 / 0.1), transparent 45%, rgb(0 0 0 / 0.45)), url("./fantasy/blood.webp") 0 0 / 200px; color: #eee6dc; }
+  .btn-danger { color: var(--danger); }
+  .chip { border-image-width: 11px; font-family: var(--font-book), serif; }
+
+  /* The two signals on the duel table, a hand of dice and the bars of a breakdown keep their colours, but not as flat blocks. */
+  .min-h-14.rounded-xl.text-white { border-radius: 0; border: 1px solid transparent; border-image: url("./fantasy/button.webp") 60 / 16px / 1px stretch; background-image: linear-gradient(rgb(255 255 255 / 0.14), transparent 45%, rgb(0 0 0 / 0.5)), url("./fantasy/slab.webp"); background-size: auto, 200px; background-blend-mode: normal, hard-light; filter: saturate(0.8); text-shadow: 0 1px 0 #000, 0 0 5px #000; &:hover { filter: brightness(1.3); } }
+  .fx-roll > span { border-color: rgb(40 30 20 / 0.6); background: radial-gradient(circle at 35% 30%, #ded3bd, #a89a80 75%, #7d705a); }
+  [data-slice] > :first-child { box-shadow: inset 0 3px 3px rgb(255 255 255 / 0.22), inset 0 -7px 7px rgb(0 0 0 / 0.55); }
+
+  /* Fields are carved into stone. */
+  .field, .filter { border-color: transparent; border-radius: 0; background: rgb(0 0 0 / 0.6); border-image: url("./fantasy/niche.webp") 60 / 14px / 1px stretch; box-shadow: inset 0 3px 8px #000; }
+
+  /* Lines are silver barbs on a wire. */
+  .border-b:not(.panel, header), .divide-y > :not(:last-child) { border-color: transparent; border-image: url("./fantasy/rule.webp") 100% 0 / 0 0 6px / 0 0 3px round; }
+  .border-t { border-color: transparent; border-image: url("./fantasy/rule.webp") 100% 0 / 6px 0 0 / 3px 0 0 round; }
+
+  /* Zones of the duel table: blind windows in a stone slab. What can be chosen is lit. */
+  .slot {
+    border: 0; border-radius: 2px; background: url("./fantasy/slot.webp") 0 0 / 100% 100%; box-shadow: 0 2px 5px #000;
+    &.border-accent { box-shadow: 0 0 0 2px #d5dbe6, 0 0 18px rgb(200 215 245 / 0.7), inset 0 0 34px rgb(170 195 240 / 0.4); }
+    &.border-danger\/70 { box-shadow: 0 0 0 1px rgb(150 45 36 / 0.9), 0 0 12px rgb(150 35 28 / 0.6); }
+    &.border-accent\/70 { box-shadow: 0 0 0 1px rgb(185 191 201 / 0.8), 0 0 12px rgb(185 200 230 / 0.35); }
+    > span.text-muted\/60, > button > span.text-muted\/60 { color: #98938a; text-shadow: 0 1px 3px #000, 0 0 4px #000; }
+  }
+  .card-back { border: 0; background: url("./fantasy/back.webp") 0 0 / 100% 100%; box-shadow: 0 1px 3px #000; }
+
+  /* A globe of blood that sinks with the life points. */
+  .life > div::before {
+    --level: calc(100% - 13% - 74% * min(var(--life), 1));
+    content: ""; flex: none; width: 52px; height: 52px; margin: -6px 2px -6px -4px;
+    background: url("./fantasy/socket.webp") 0 0 / 100% 100%, radial-gradient(circle at 38% 30%, rgb(255 225 215 / 0.55), transparent 16%), radial-gradient(circle, transparent 18%, rgb(0 0 0 / 0.75) 36%, transparent 37%), linear-gradient(#0c0808 var(--level), #b95a4b var(--level), #94342a calc(var(--level) + 5%), #571a15 90%) 50% / 76% 76% no-repeat;
+    border-radius: 50%;
+  }
+
+  /* The head of every page is a stone cornice. */
+  .group\/page > header {
+    position: relative; border: 0; background: linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.5)), url("./fantasy/slab.webp") 0 0 / 256px;
+    &::after { content: ""; position: absolute; inset: 100% 0 auto; height: 40px; pointer-events: none; background: url("./fantasy/cornice.webp") 50% 0 / 140px 40px repeat-x; filter: drop-shadow(0 6px 5px rgb(0 0 0 / 0.8)); }
+  }
+  .group\/page > main { padding-top: 3.25rem; }
+  nav a { font: 400 0.92rem/1 var(--font-carved), serif; border-radius: 0; text-shadow: 0 1px 0 #000, 0 0 5px #000; }
+  nav a[aria-current="page"] { border-image: url("./fantasy/button.webp") 60 / 16px stretch; }
+
+  /* A winged skull closes every page. */
+  .group\/page > main::after { content: ""; display: block; height: 56px; margin-top: 3rem; background: url("./fantasy/divider.webp") 50% / 360px 56px no-repeat; }
+}

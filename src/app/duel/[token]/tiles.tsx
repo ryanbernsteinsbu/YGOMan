@@ -10,7 +10,8 @@ import type { DuelBoard } from "@/games/types";
 /** Cards on the table are small, so the small pictures do. Many large ones at once would hold up clicks. */
 export const SMALL = "(max-width: 64rem) 4rem, 7rem";
 
-export const BACK = "block aspect-[59/86] rounded-[4%] border border-black/50 bg-[#6b3f1d] bg-[radial-gradient(ellipse_at_center,#1c1410_0_22%,#a5652c_24%_30%,#6b3f1d_60%,#3c2210)]";
+/** Themes restyle `card-back`, and `slot` for a zone. */
+export const BACK = "card-back block aspect-[59/86] rounded-[4%] border border-black/50 bg-[#6b3f1d] bg-[radial-gradient(ellipse_at_center,#1c1410_0_22%,#a5652c_24%_30%,#6b3f1d_60%,#3c2210)]";
 export const Back = ({ className = "" }: { className?: string }) => <span className={`${BACK} ${className}`} />;
 
 export interface TileProps {
@@ -106,7 +107,7 @@ export function stack(count: number): CSSProperties {
   const step = (n: number) => `calc(var(--h) * ${(n * 0.016).toFixed(3)})`;
   return {
     translate: `${step(-layers / 2)} ${step(-layers / 2)}`, borderRadius: "4%",
-    boxShadow: Array.from({ length: layers }, (_, i) => `${step(i + 1)} ${step(i + 1)} 0 ${i % 2 ? "#a5652c" : "#2b180c"}`).join() || undefined,
+    boxShadow: Array.from({ length: layers }, (_, i) => `${step(i + 1)} ${step(i + 1)} 0 ${i % 2 ? "var(--pile, #a5652c)" : "#2b180c"}`).join() || undefined,
   };
 }
 

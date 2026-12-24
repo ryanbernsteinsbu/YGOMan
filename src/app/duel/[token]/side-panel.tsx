@@ -27,7 +27,7 @@ export function PlayerBox({ name, wins, online, life, lifeName, active, thinking
   return (
     <div className="relative flex items-center gap-2">
     <span role="status" className="z-30 flex shrink-0 empty:hidden lg:absolute lg:right-full lg:mr-3"><Signal thinking={thinking} ok={ok} /></span>
-    <section aria-label={name} className={`panel min-w-0 flex-1 p-2.5 ${active ? "border-accent" : ""}`}>
+    <section aria-label={name} className={`life panel min-w-0 flex-1 p-2.5 ${active ? "border-accent" : ""}`} style={{ "--life": life / 8000 } as React.CSSProperties}>
       <div className="flex min-h-10 items-center gap-2">
         <h2 className="min-w-0 truncate font-semibold">{name}<span className="text-xs font-normal text-muted">{wins > 0 && ` · ${wins} won`}{!online && " · Away"}</span></h2>
         {showChange && <span className="ml-auto text-lg"><LifeChange life={life} /></span>}

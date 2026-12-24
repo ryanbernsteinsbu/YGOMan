@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fantasy.css";
 
 :root {
   color-scheme: light dark;
