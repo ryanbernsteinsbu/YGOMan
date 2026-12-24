@@ -47,7 +47,7 @@ export interface DuelCard {
   stats?: (number | null)[];
 }
 /** Something to see or hear once, when its line arrives. `at` and `to` are places. */
-export type Effect = { do: "target"; at: string; uids: number[] } | { do: "effect" | "shuffle"; at: string } | { do: "attack"; at: string; to: string | null } | { do: "draw" | "activate" | "thinking" | "ok" };
+export type Effect = { do: "target"; at: string; uids: number[] } | { do: "effect" | "shuffle"; at: string } | { do: "attack"; at: string; to: string | null } | { do: "draw" | "activate" | "show" | "thinking" | "ok" };
 
 export interface LogEntry {
   n: number;
@@ -75,6 +75,8 @@ export interface AskPick {
   /** For the buttons of a turn: enters this phase, or ends the turn. */
   phase?: number;
   end?: true;
+  /** Set if it activates an effect: the number that effect has on its card, or null if it has none. */
+  nth?: number | null;
   /** Is part of the choice already. Picking it takes it out again. */
   chosen?: true;
 }
@@ -95,8 +97,6 @@ export interface Ask {
   none?: string;
   /** It asks for an effect: to respond with, of those that trigger now, or one that has to be activated. */
   when?: "respond" | "trigger" | "must";
-  /** What just happened, as a line of the log. Left out while there is a chain to respond to. */
-  about?: Omit<SeenEntry, "n">;
   /** What is picked has to add up to something, such as Levels. */
   total?: Total;
   /** The card this is for: whose effect asks, or what is being summoned. */
@@ -115,7 +115,7 @@ export function addsUp(total: Total, picks: number[]): boolean {
 }
 /** An activated effect that waits to resolve. The last one resolves first. */
 export interface ChainLink {
-  by: Seat; id: number; at: string; text?: string;
+  by: Seat; id: number; at: string; text?: string; nth?: number | null;
   /** The cards it targets. Only their numbers on the table, so a set card stays a secret. */
   on?: number[];
 }
@@ -160,8 +160,6 @@ export interface DuelState {
   quiet?: [number, number];
   /** The card its player chose to do something with, until that is done. */
   doing?: number | null;
-  /** The last thing that happened, also what isn't in the log. */
-  event?: Omit<LogEntry, "n">;
   /** Cards that already lie under one that isn't in play yet, by its uid. */
   under?: Record<number, DuelCard[]>;
 }

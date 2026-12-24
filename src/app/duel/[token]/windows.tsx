@@ -5,7 +5,7 @@ import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useState } 
 import { CardImage } from "@/components/card-image";
 import type { Cards, DeckCard } from "@/core/deck-rules";
 import type { Related } from "@/core/deck-search";
-import type { SeenCard } from "@/core/duel-rules";
+import type { SeenCard, SeenEntry } from "@/core/duel-rules";
 import { Floating, Grip } from "./floating";
 import { Back, HandCard, type Mark } from "./tiles";
 
@@ -81,12 +81,23 @@ export function RelatedWindow({ card, format, floating, onOpen, onLook, onClose 
   );
 }
 
-/** Cards someone shows to everyone. */
-export function Shown({ title, ids, cards, canPoint, floating, onPoint, onLook, onClose }: { floating: boolean; title: string; ids: number[]; cards: Cards; canPoint: boolean; onPoint: (index: number) => void; onLook: (id: number) => void; onClose: () => void }) {
-  const look = "rounded-xl border-2 border-accent bg-panel p-3 shadow-2xl";
-  const inside = (
-    <>
-      <header className="mb-2 flex items-center justify-between gap-4">{floating && <Grip />}<h2 className="font-semibold">{title}</h2><button className="btn min-h-8!" onClick={onClose}><X />Close</button></header>
+/** Lets shown cards flash over the table, one line of the log after the other. */
+export function Reveal({ entries }: { entries: SeenEntry[] }) {
+  const [done, setDone] = useState(0);
+  const now = entries.find((entry) => entry.n > done);
+  const ids = now?.ids ?? [];
+  return now && (
+    <ul key={now.n} aria-hidden data-fx="show" style={{ animationDuration: `${Math.min(4, 1.6 + ids.length * 0.3)}s` }} onAnimationEnd={() => setDone(now.n)} className="fx-fade pointer-events-none absolute inset-x-0 top-[22%] z-40 flex flex-wrap justify-center gap-2 lg:left-(--strip)">
+      {ids.map((id, i) => <li key={i} className={`rounded-[4%] shadow-[0_0_1.5rem_0.3rem_#3b9cff] ${ids.length > 8 ? "w-(--cw)" : "w-[calc(var(--cw)*1.6)]"}`}><CardImage cardId={id} size={ids.length > 8 ? "thumb" : "full"} /></li>)}
+    </ul>
+  );
+}
+
+/** Cards someone holds up on the manual table. */
+export function Shown({ title, ids, cards, canPoint, onPoint, onLook, onClose }: { title: string; ids: number[]; cards: Cards; canPoint: boolean; onPoint: (index: number) => void; onLook: (id: number) => void; onClose: () => void }) {
+  return (
+    <section role="status" aria-label={title} className="fixed inset-x-2 top-2 z-40 mx-auto w-fit max-w-[min(56rem,calc(100vw-1rem))] rounded-xl border-2 border-accent bg-panel p-3 shadow-2xl">
+      <header className="mb-2 flex items-center justify-between gap-4"><h2 className="font-semibold">{title}</h2><button className="btn min-h-8!" onClick={onClose}><X />Close</button></header>
       <ul className="flex max-h-[45dvh] flex-wrap justify-center gap-2 overflow-y-auto">
         {ids.map((id, i) => (
           <li key={i} className="w-24 sm:w-32">
@@ -95,8 +106,6 @@ export function Shown({ title, ids, cards, canPoint, floating, onPoint, onLook, 
           </li>
         ))}
       </ul>
-    </>
+    </section>
   );
-  return floating ? <Floating kind="shown" label={title} role="status" className={look}>{inside}</Floating>
-    : <section role="status" aria-label={title} className={`${look} fixed inset-x-2 top-2 z-40 mx-auto w-fit max-w-[min(56rem,calc(100vw-1rem))]`}>{inside}</section>;
 }

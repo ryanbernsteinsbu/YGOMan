@@ -3,7 +3,7 @@ import {
   cardMatchesOpcode, OcgHintType, OcgLocation as L, type OcgMessage, OcgMessageType as M, type OcgOpCode, OcgPhase as P, OcgPosition as Pos, type OcgResponse, OcgResponseType as R, SelectBattleCMDAction as Battle,
   SelectIdleCMDAction as Idle,
 } from "ocgcore-wasm";
-import { addsUp, type ChainLink, type Ask, type AskAnswer, type AskPick, type DuelCard, type DuelState, isOver, keyOf, type LogEntry, other, type Respond, type Seat, seenBy, type Total } from "@/core/duel-rules";
+import { addsUp, type ChainLink, type Ask, type AskAnswer, type AskPick, type DuelCard, type DuelState, isOver, keyOf, type LogEntry, other, type Respond, type Seat, type Total } from "@/core/duel-rules";
 import { UserError } from "@/core/errors";
 import type { Referee, RuledGame, RuleLibrary } from "../types";
 import { board } from "./duel";
@@ -29,6 +29,9 @@ const FACE_DOWN_SET = 201; // "No card or effect can be activated right now", us
 const isUp = (position: number) => (position & Pos.FACEUP) !== 0;
 const isTurned = (position: number) => (position & Pos.DEFENSE) !== 0;
 const bits = (mask: number | bigint) => { const out: bigint[] = []; for (let bit = 1n, rest = BigInt(mask); rest; bit <<= 1n) if (rest & bit) { out.push(bit); rest &= ~bit; } return out; };
+
+/** Which of its card's texts names an effect. General texts have small numbers. */
+const nthOf = (description: bigint) => (description < 10_000n ? null : Number(description & 0xfffffn));
 
 /** The table while the engine's messages are carried out on it. */
 class Play {
@@ -79,7 +82,6 @@ class Play {
 
   log(by: Seat, text: string, more: Partial<LogEntry> = {}) {
     this.s.log.push({ n: ++this.s.logged, by, text, ...more });
-    this.s.event = { by, text, ids: more.ids, only: more.only };
     if (this.s.log.length > MAX_LOG) this.s.log.shift();
     this.states.push(this.done());
   }
@@ -88,7 +90,6 @@ class Play {
     const last = this.s.log.at(-1);
     if (last && last.by === by && last.text === text && last.only === only && last.n > this.from && last.ids && text.includes("%")) {
       last.ids = [...last.ids, id];
-      this.s.event = { by, text, ids: last.ids, only };
       this.states.pop();
       this.states.push(this.done());
     } else this.log(by, text, { ids: [id], only, effect });
@@ -226,7 +227,6 @@ class Play {
       case M.NEW_PHASE:
         s.phase = PHASES.get(m.phase) ?? s.phase;
         s.doing = null;
-        s.event = { by: s.active, text: `is in the ${m.phase === P.DAMAGE || m.phase === P.DAMAGE_CAL ? "Damage Step" : board.phases[s.phase].name}` };
         this.settle();
         return;
       case M.DRAW: {
@@ -301,7 +301,7 @@ class Play {
       case M.CHAINING: {
         const { ids, at, card } = seen(m, m.code);
         const by = this.seat(m.triggering_controller);
-        this.chain[m.chain_size - 1] = { by, id: ids[0], at, text: this.effectText(m.description, "") || undefined };
+        this.chain[m.chain_size - 1] = { by, id: ids[0], at, text: this.effectText(m.description, "") || undefined, nth: nthOf(m.description) };
         if (card && m.location === L.SZONE) card.up = isUp(m.position);
         this.settle();
         const zone = PILES.get(m.location);
@@ -358,8 +358,8 @@ class Play {
         const by = this.seat(m.cards[0].controller);
         const only = m.type === M.CONFIRM_CARDS ? (m.cards.some((c) => c.location === L.DECK) ? viewer : "players" as const) : undefined;
         const ids = m.cards.map((c) => this.idOf(c.code));
-        this.log(only === viewer ? viewer : by, only === viewer ? `looks at % in ${by === viewer ? "their" : `@${by}'s`} Deck` : "shows %", { ids, only });
-        // Whoever shows their own cards doesn't need to see them again.
+        this.log(only === viewer ? viewer : by, only === viewer ? `looks at % in ${by === viewer ? "their" : `@${by}'s`} Deck` : "shows %", { ids, only, effect: { do: "show" } });
+        // A question may name them to whoever saw them.
         s.shown = { n: s.logged, by: only === viewer ? viewer : by, ids, only: only && viewer, uids: m.cards.flatMap((c) => this.cardAt(c)?.uid ?? []) };
         this.states[this.states.length - 1] = this.done();
         return;
@@ -474,37 +474,32 @@ class Play {
     const cards = (text: string, picks: AskPick[], min: number, max: number, none?: string): Omit<Ask, "n"> => ({ by, kind: "cards", text, picks, min, max, ...(none && { none }) });
     const options = (text: string, picks: AskPick[], count = 1): Omit<Ask, "n"> => ({ by, kind: "options", text, picks, min: count, max: count });
     const many = (min: number, max: number) => (max === 1 ? "a card" : min === max ? `${min} cards` : `${min || "up"} to ${max} cards`);
-    const { event } = this.s;
-    const moment = (when: NonNullable<Ask["when"]>) => ({ when, ...(!this.chain.length && event && { about: seenBy(event, [by]) }) });
+    const effect = (c: Spot & { code: number; description: bigint }) => this.pick(c, { label: this.effectText(c.description, "Activate"), nth: nthOf(c.description) });
     switch (q.type) {
       case M.SELECT_IDLECMD: return {
         by, kind: "turn", text: "Your move", min: 1, max: 1, picks: [
           ...q.summons.map((c) => this.pick(c, { label: "Normal Summon" })), ...q.special_summons.map((c) => this.pick(c, { label: "Special Summon" })),
           ...q.pos_changes.map((c) => this.pick(c, { label: !this.cardAt(c)?.up ? "Flip Summon" : `Change to ${board.positions[Number(!this.cardAt(c)?.turned)]}` })),
           ...q.monster_sets.map((c) => this.pick(c, { label: "Set" })), ...q.spell_sets.map((c) => this.pick(c, { label: "Set" })),
-          ...q.activates.map((c) => this.pick(c, { label: this.effectText(c.description, "Activate") })),
+          ...q.activates.map(effect),
           ...(q.to_bp ? [{ phase: 3 }] : []), ...(q.to_ep ? [{ end: true as const }] : []),
         ],
       };
       case M.SELECT_BATTLECMD: return {
         by, kind: "turn", text: "Your move", min: 1, max: 1, picks: [
-          ...q.attacks.map((c) => this.pick(c, { label: "Attack" })), ...q.chains.map((c) => this.pick(c, { label: this.effectText(c.description, "Activate") })),
+          ...q.attacks.map((c) => this.pick(c, { label: "Attack" })), ...q.chains.map(effect),
           ...(q.to_m2 ? [{ phase: 4 }] : []), ...(q.to_ep ? [{ end: true as const }] : []),
         ],
       };
       case M.SELECT_CHAIN: {
         const when = q.forced ? "must" : triggersNow(q) ? "trigger" : "respond";
-        return {
-          ...cards({ must: "Choose the effect to activate", trigger: "Activate an effect that triggers now?", respond: this.chain.length ? "Chain a card or effect?" : "Activate a card or effect?" }[when],
-            q.selects.map((c) => this.pick(c, { label: this.effectText(c.description, "Activate") })), 1, 1, q.forced ? undefined : "Don't activate"),
-          ...moment(when),
-        };
+        return { ...cards({ must: "Which first?", trigger: "Trigger?", respond: "Respond?" }[when], q.selects.map(effect), 1, 1, q.forced ? undefined : "Pass"), when };
       }
       case M.SELECT_EFFECTYN: {
         // A single effect that triggers now. With several, the engine asks with SELECT_CHAIN.
-        if (q.description === TRIGGERS) return { ...cards(`Activate the effect of ${this.nameOf(q.code)}?`, [this.pick(q, { label: "Activate" })], 1, 1, "Don't activate"), ...moment("trigger") };
+        if (q.description === TRIGGERS) return { ...cards("Trigger?", [this.pick(q, { label: "Activate", nth: null })], 1, 1, "Pass"), when: "trigger" };
         const text = this.effectText(q.description, "").replace("%ls", this.nameOf(q.code)).replace("[%ls]", `the ${this.zoneName(this.key(q))}`);
-        return { source: this.idOf(q.code), ...options(text || `Use the effect of ${this.nameOf(q.code)}?`, [{ label: "Yes", id: this.idOf(q.code), uid: this.cardAt(q)?.uid }, { label: "No" }]) };
+        return { source: this.idOf(q.code), ...options(text || `Use the effect of ${this.nameOf(q.code)}?`, [{ label: "Yes", id: this.idOf(q.code), uid: this.cardAt(q)?.uid, zone: this.key(q), nth: nthOf(q.description) }, { label: "No" }]) };
       }
       case M.SELECT_YESNO: return options(this.effectText(q.description, "Do you want to?"), [{ label: "Yes" }, { label: "No" }]);
       case M.SELECT_OPTION: return options(this.title(q.player, "Choose one"), q.options.map((o) => ({ label: this.effectText(o, "This one") })));
@@ -525,7 +520,7 @@ class Play {
         const picks = this.places(q).map((spot) => ({ zone: this.key(spot) }));
         return { by, kind: "zones", text: this.title(q.player, q.type === M.SELECT_PLACE ? "Choose a zone" : "Choose the zones that can't be used"), picks, min: q.count || 1, max: q.count || 1 };
       }
-      case M.SELECT_POSITION: return options("Choose the battle position", bits(q.positions).map((p) => ({ id: this.idOf(q.code), label: `${isUp(Number(p)) ? "" : "Face-down "}${board.positions[Number(isTurned(Number(p)))]}` })));
+      case M.SELECT_POSITION: return options("Battle position", bits(q.positions).map((p) => ({ id: this.idOf(q.code), label: `${isUp(Number(p)) ? "" : "Face-down "}${board.positions[Number(isTurned(Number(p)))]}` })));
       case M.SORT_CARD:
       case M.SORT_CHAIN: return { ...cards(q.type === M.SORT_CHAIN ? "Choose the order of the effects, first one first" : "Choose the order of the cards, from top to bottom", q.cards.map((c) => this.pick(c)), q.cards.length, q.cards.length, "Any order"), ordered: true };
       case M.ANNOUNCE_RACE: return options(this.title(q.player, "Choose a Type"), bits(q.available).map((b) => ({ label: this.race(b) })), q.count);

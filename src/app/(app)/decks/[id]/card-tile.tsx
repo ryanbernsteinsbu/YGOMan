@@ -45,8 +45,10 @@ export function HoverWindow({ hover, control, format, era, flags }: { hover: Hov
   );
 }
 
-/** `era` is the format whose text to show, if the card said something else then. It can be known where no banlist applies. */
-export function CardFacts({ card, format, era = format }: { card: DeckCard; format: string | null; era?: string | null }) {
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
+/** `era` is the format whose text to show, if the card said something else then. It can be known where no banlist applies. `lit` is a part of that text to highlight. */
+export function CardFacts({ card, format, era = format, lit }: { card: DeckCard; format: string | null; era?: string | null; lit?: [number, number] | null }) {
   const { note, text = card.text } = (era !== null && card.formats[era]) || {};
   return (
     <>
@@ -61,7 +63,7 @@ export function CardFacts({ card, format, era = format }: { card: DeckCard; form
         {card.stats.filter((s) => !card.icons.some((i) => i.name === s.label)).map((s) => <div key={s.label} className="flex gap-1"><dt className="text-muted">{s.label}</dt><dd className="font-medium">{s.value}</dd></div>)}
         <div className="flex gap-1"><dt className="text-muted">Price</dt><dd className="font-medium">{card.price === null ? "unknown" : `from $${card.price.toFixed(2)}`}</dd></div>
       </dl>
-      <p className="whitespace-pre-line leading-snug">{text}</p>
+      <p className="whitespace-pre-line leading-snug">{lit ? <>{text.slice(0, lit[0])}<mark key={`${card.id} ${lit[0]}`} ref={intoView} className="rounded-sm bg-accent/30 box-decoration-clone px-0.5 text-ink">{text.slice(...lit)}</mark>{text.slice(lit[1])}</> : text}</p>
       {note && <p className="mt-2 text-accent">{note}</p>}
     </>
   );

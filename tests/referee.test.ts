@@ -53,8 +53,8 @@ async function duel(mine: string[], theirs: string[], { classic = false, extra =
     async settle() {
       for (let { ask } = d.s; ask; { ask } = d.s) {
         if (ask.kind === "zones") await d.go(Array.from({ length: ask.min }, (_, i) => i));
-        else if (ask.text === "Choose the battle position") await d.go([0]);
-        else if (ask.none === "Don't activate") await d.go([]);
+        else if (ask.text === "Battle position") await d.go([0]);
+        else if (ask.none === "Pass") await d.go([]);
         else return;
       }
     },
@@ -66,7 +66,7 @@ async function duel(mine: string[], theirs: string[], { classic = false, extra =
       expect(d.s.ask, d.what).toMatchObject({ by: seat, kind: "turn" });
       await d.go([d.find((p) => p.id === idOf(name) && (p.label === label || (label === "Activate" && !["Normal Summon", "Special Summon", "Set", "Attack"].includes(p.label ?? ""))))]);
       // Where to put it and how is decided right away.
-      while (d.s.ask?.kind === "zones" || d.s.ask?.text === "Choose the battle position" || d.s.ask?.text.includes("attack target") || (d.s.ask?.text.includes("Tribute") && d.s.ask.picks.length === d.s.ask.min)) await d.go(d.s.ask.picks.slice(0, d.s.ask.min).map((_, i) => i));
+      while (d.s.ask?.kind === "zones" || d.s.ask?.text === "Battle position" || d.s.ask?.text.includes("attack target") || (d.s.ask?.text.includes("Tribute") && d.s.ask.picks.length === d.s.ask.min)) await d.go(d.s.ask.picks.slice(0, d.s.ask.min).map((_, i) => i));
     },
     /** Chooses cards in what is being asked. */
     async pick(seat: Seat, ...names: string[]) {
@@ -86,7 +86,7 @@ async function duel(mine: string[], theirs: string[], { classic = false, extra =
     },
     /** Declines until this player may respond with this card. */
     async until(seat: Seat, name: string) {
-      while (d.s.ask?.none === "Don't activate" && !(d.s.ask.by === seat && d.s.ask.picks.some((p) => p.id === idOf(name)))) await d.go([]);
+      while (d.s.ask?.none === "Pass" && !(d.s.ask.by === seat && d.s.ask.picks.some((p) => p.id === idOf(name)))) await d.go([]);
       expect(d.s.ask?.by === seat && d.s.ask.picks.some((p) => p.id === idOf(name)), `${name} isn't offered. ${d.what}`).toBe(true);
     },
     at(seat: Seat, pile: string) { return (d.s.zones[["e1", "e2"].includes(pile) ? pile : keyOf(seat, pile)] ?? []).map((c) => nameOf(c.id)); },
@@ -372,13 +372,13 @@ test("only the player who is asked sees the question, and nobody sees the other'
   }
 });
 
-test("a question to respond says what it responds to, and a player can stop being asked for the rest of a turn", async () => {
+test("a question to respond names the effects, and a player can stop being asked for the rest of a turn", async () => {
   const start = () => duel(["Ash Blossom & Joyous Spring"], ["Pot of Greed", "Pot of Greed", "Gemini Elf"]);
   const d = await start();
   await d.end();
   await d.act(1, "Activate", "Pot of Greed"); await d.until(0, "Ash Blossom & Joyous Spring");
   expect(d.s.ask).toMatchObject({ by: 0, when: "respond" });
-  expect(d.s.ask).not.toHaveProperty("about"); // the chain says it
+  expect(d.s.ask!.picks).toMatchObject([{ id: idOf("Ash Blossom & Joyous Spring"), zone: "0:hand", nth: 0 }]);
   expect(d.s.chain).toMatchObject([{ by: 1, id: idOf("Pot of Greed"), at: expect.stringMatching(/^1:s/) }]);
   expect(duelView(d.s, [], 0).chain).toHaveLength(1); // everyone sees it
   await d.pick(0, "Ash Blossom & Joyous Spring"); await d.settle();

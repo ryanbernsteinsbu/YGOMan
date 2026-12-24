@@ -371,7 +371,7 @@ export const cardsIn = ({ table, deck }: { table: TableView | Step | null; deck?
   ...Object.values(deck?.zones ?? {}).flat(),
   ...Object.values(table?.zones ?? {}).flatMap((zone) => zone?.cards.flatMap((c) => c.id ?? []) ?? []),
   ...table?.log?.flatMap((entry) => entry.ids ?? []) ?? [], ...table?.shown?.ids ?? [], ...table?.chain?.map((link) => link.id) ?? [],
-  ...table?.ask ? [...table.ask.picks.flatMap((p) => p.id ?? []), ...table.ask.about?.ids ?? [], table.ask.source ?? 0].filter(Boolean) : [],
+  ...table?.ask ? [...table.ask.picks.flatMap((p) => p.id ?? []), table.ask.source ?? 0].filter(Boolean) : [],
 ];
 
 const plays = (userId: string) => sql`${duel.players} @> ${JSON.stringify([{ id: userId }])}::jsonb`;

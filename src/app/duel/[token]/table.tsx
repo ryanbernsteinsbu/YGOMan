@@ -14,9 +14,10 @@ import { useStoredFlag } from "@/components/use-stored-flag";
 import type { DeckCard } from "@/core/deck-rules";
 import { type AskPick, type DuelMove, eraOf, isOver, keyOf, other, RESPOND, type Pile, readKey, type Seat, type SeenCard, slotKeys, type TableView } from "@/core/duel-rules";
 import type { DuelBoard, DuelPlay } from "@/games/types";
-import { AskBar, Asking, Chain } from "./asking";
+import { aboutOf, AskBar, Asking, Chain } from "./asking";
 import type { Option } from "./duel-room";
 import { DiceRoll } from "./dice";
+import { findEffect } from "./effect-text";
 import { Floating } from "./floating";
 import { Amount, type Group, type Item, Menu, Popup, StatsForm, TokenForm } from "./popup";
 import { LifeChange, Log, PlayerBox, Signal } from "./side-panel";
@@ -24,7 +25,7 @@ import { Back, Declared, FieldCard, HandCard, placeOf, Riffle, SMALL, stack, Str
 import type { Act, LiveDuel } from "./use-duel";
 import { useFlights } from "./use-flights";
 import { useSounds } from "./use-sounds";
-import { PileWindow, RelatedWindow, Shown } from "./windows";
+import { PileWindow, RelatedWindow, Reveal, Shown } from "./windows";
 
 /** While someone chooses a place or a card for something. */
 interface Picking { prompt: string; fits: (key: string, card: SeenCard | null) => boolean; run: (key: string, card: SeenCard | null) => void }
@@ -65,15 +66,22 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const ruled = Boolean(table.ruled);
   /** What this player has to decide. While an answer is on its way, there is nothing to click. */
   const [answered, setAnswered] = useState(0);
-  /** The last line of the log when this player last decided something, and the card a question's list is pointed at. */
+  /** The last line of the log when this player last decided something, and the pick that is pointed at. */
   const [decidedAt, setDecidedAt] = useState(Infinity);
   const [hot, setHot] = useState<number | null>(null);
   const ask = ruled && !over && table.ask && table.ask.n !== answered ? table.ask : null;
   const [choice, setChoice] = useState<{ n: number; picks: number[] }>({ n: 0, picks: [] });
-  const picked = ask && choice.n === ask.n ? choice.picks : [];
+  const picked = !ask ? [] : choice.n === ask.n ? choice.picks : ask.when && ask.picks.length === 1 ? [0] : [];
   /** The card being read. One from the related cards may not be among the duel's own. */
   const [looked, setLooked] = useState<DeckCard | null>(null);
   const [related, setRelated] = useState<DeckCard | null>(null);
+  /** The question whose card was put beside the table. */
+  const [shownFor, setShownFor] = useState(0);
+  if (ask && ask.n !== shownFor) {
+    setShownFor(ask.n);
+    const id = ask.when ? ask.picks[picked[0]]?.id : aboutOf(ask);
+    if (id !== undefined && cards[id]) setLooked(cards[id]);
+  }
   const [pop, setPop] = useState<Pop | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
   /** When a click last chose a zone or card. A second click right after it means nothing. */
@@ -99,7 +107,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const send = (move: DuelMove, as: Seat = me) => act({ type: "move", as, move });
   const look = (id: number | null) => { if (id !== null && cards[id]) setLooked(cards[id]); };
   const popup = (at: DOMRect, title: string, node: ReactNode) => setPop((old) => ({ n: (old?.n ?? 0) + 1, at, title, node }));
-  const closePop = () => setPop(null);
+  const closePop = () => { setPop(null); setHot(null); };
   const menu = (at: DOMRect, title: string, groups: Group[], more?: ReactNode) => popup(at, title, <><Menu groups={groups} done={closePop} />{more}</>);
   const mine = (card: SeenCard) => seats.includes(card.by) && !over && table.turn > 0;
   const cardOf = (c: SeenCard | null) => (c && c.id !== null ? cards[c.id] : undefined);
@@ -124,6 +132,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   }
   function choose(index: number) {
     if (!ask) return;
+    if (ask.when) { look(ask.picks[index].id ?? null); return setChoice({ n: ask.n, picks: [index] }); } // the button confirms it
     if (ask.max === 1) return void answer([index]);
     setChoice({ n: ask.n, picks: picked.includes(index) ? picked.filter((i) => i !== index) : picked.length < ask.max ? [...picked, index] : picked });
   }
@@ -133,7 +142,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const onTable = ask !== null && !ask.when && (ask.kind === "turn" || ask.kind === "zones" || (ask.kind === "cards" && !ask.ordered && ask.picks.every(inSight) && (ask.max === 1 || !ask.picks.some((p) => p.label))));
   /** Effects are listed in a window, but their cards can be clicked too. */
   const clickable = onTable || Boolean(ask?.when);
-  const markOf = (uid: number) => { const own = clickable ? picksOf(uid) : []; return !own.length ? undefined : uid === hot || own.some((i) => picked.includes(i) || ask!.picks[i].chosen) ? "chosen" as const : "can" as const; };
+  const markOf = (uid: number) => { const own = clickable ? picksOf(uid) : []; return !own.length ? undefined : own.some((i) => i === hot || picked.includes(i) || ask!.picks[i].chosen) ? "chosen" as const : "can" as const; };
   const zonePick = (key: string) => (ask?.kind === "zones" ? ask.picks.findIndex((p) => p.zone === key) : -1);
   const turnPick = (fits: (p: AskPick) => boolean) => (ask?.kind === "turn" ? ask.picks.findIndex(fits) : -1);
   const placeName = (key: string) => { const { pile, seat } = readKey(key); const name = pile ? pileName(pile) : slotOf(key)?.name.replace(/ \d$/, "") ?? ""; return seat === null || seat === me ? name : `Opponent's ${name}`; };
@@ -142,7 +151,30 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
     for (const [key, { cards: list }] of Object.entries(table.zones)) { const card = list.find((c) => c.uid === uid); if (card) return `${(card.id !== null && cards[card.id]?.name) || "a face-down card"} (${placeName(key)})`; }
     return null;
   };
+  const textOf = (id: number) => (era !== null && cards[id]?.formats[era]?.text) || cards[id]?.text;
+  const effectOf = (id: number | null | undefined, name: string | undefined, zone: string, nth?: number | null, triggers = false) => { const text = id ? textOf(id) : undefined; return text ? findEffect(text, { name: name ?? "", place: readKey(zone).pile ?? "field", nth, triggers }) : null; };
+  const effectAt = (i: number | undefined) => { const p = i === undefined ? undefined : ask?.picks[i]; return p?.nth === undefined ? null : effectOf(p.id, p.label === "Yes" ? (p.nth === null ? "" : ask!.text) : p.label, p.zone ?? "", p.nth, ask!.when === "trigger"); };
+  /** The effect to highlight in the card being read: one that is pointed at or chosen, the only one it can use now, or the one that is in the chain. */
+  const lit = (() => {
+    if (!looked || !ruled) return null;
+    const own = ask?.picks.flatMap((p, i) => (p.nth !== undefined && p.id === looked.id ? [i] : [])) ?? [];
+    if (own.length) return effectAt(own.find((i) => i === hot) ?? own.find((i) => picked.includes(i)) ?? (own.length === 1 ? own[0] : undefined));
+    const link = table.chain?.findLast((l) => l.id === looked.id);
+    return link ? effectOf(link.id, link.text, link.at, link.nth) : null;
+  })();
   const askTitle = ask && (ask.by === me || !solo ? ask.text : `${view.players[ask.by]?.name ?? "Opponent"}: ${ask.text}`);
+  /** The effect's name, if this very card has two to choose from or its text doesn't tell. */
+  const noteOf = (i: number) => { const { uid, label } = ask!.picks[i]; return label !== "Activate" && (!effectAt(i) || ask!.picks.some((p, j) => j !== i && p.uid === uid)) ? label : undefined; };
+  /** What small screens show of the card beside the table. */
+  const reads = (() => {
+    if (!ask) return undefined;
+    const i = ask.when ? picked[0] : 0;
+    if (!ask.when && ask.picks[0]?.label !== "Yes") return undefined;
+    const id = i === undefined ? undefined : ask.picks[i].id ?? ask.source;
+    const link = table.chain?.findLast((l) => l.id === id);
+    const at = effectAt(i) ?? (link && !ask.when ? effectOf(link.id, link.text, link.at, link.nth) : null);
+    return id ? (at ? textOf(id)?.slice(...at) : textOf(id)) : undefined;
+  })();
   /** In an automatic duel a click offers what the rules allow with a card, or lets it be read. */
   function clickRuled(at: DOMRect, card: SeenCard, key: string) {
     const facts = cardOf(card);
@@ -151,7 +183,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
     if (own.length && !labelled) { choose(own.find((i) => !picked.includes(i)) ?? own[0]); return; }
     const materials = !readKey(key).pile && zone(key).cards.length > 1;
     const items: Item[] = [
-      ...own.toSorted((a, b) => Number(ask!.picks[a].label === "Set") - Number(ask!.picks[b].label === "Set")).map((i, n) => ({ label: ask!.picks[i].label!, icon: PICK_ICONS[ask!.picks[i].label!] ?? (ask!.picks[i].label!.startsWith("Change to") ? Shield : Zap), main: n === 0, run: () => choose(i) })),
+      ...own.toSorted((a, b) => Number(ask!.picks[a].label === "Set") - Number(ask!.picks[b].label === "Set")).map((i, n) => ({ label: ask!.picks[i].label!, icon: ask!.picks[i].nth !== undefined ? Zap : PICK_ICONS[ask!.picks[i].label!] ?? Shield, main: n === 0, onPoint: () => setHot(i), run: () => choose(i) })),
       ...(materials ? [{ label: `Materials (${zone(key).cards.length - 1})`, icon: Layers, run: () => setOpen(key) }] : []),
     ];
     if (items.length || (facts && window.innerWidth < 1024)) menu(at, facts?.name ?? "Face-down card", [{ items }], read(facts, !items.length));
@@ -432,12 +464,13 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
           <p className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 text-sm tabular-nums wrap-anywhere lg:hidden">{!table.alone && <><Signal thinking={table.thinking[them]} ok={okOf(them)} />{names[them]} <b>{table.life[them]}</b>{ruled && <LifeChange life={table.life[them]} />} · </>}<Signal thinking={table.thinking[me]} ok={okOf(me)} />{names[me]} <b>{table.life[me]}</b>{ruled && <LifeChange life={table.life[me]} />}</p>
           <span className="flex gap-1"><button className="btn px-2.5!" title={muted ? "Turn sounds on" : "Turn sounds off"} aria-label="Sounds" aria-pressed={!muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button><ThemeButton /></span></div>
         <div className="panel min-h-0 flex-1 overflow-y-auto p-2.5 text-sm max-lg:hidden">
-          {looked ? <><CardImage cardId={looked.id} size="full" className="mx-auto mb-2 w-full max-w-52" />{relatedButton(looked)}<CardFacts card={looked} format={view.format} era={era} /></> : <p className="text-muted">Point at a card to read it.{plays && (ruled ? " Cards with a bright edge can be used now." : " Click it to play or move it, or drag it where it should go.")}</p>}
+          {looked ? <><CardImage cardId={looked.id} size="full" className="mx-auto mb-2 w-full max-w-52" />{relatedButton(looked)}<CardFacts card={looked} format={view.format} era={era} lit={lit} /></> : <p className="text-muted">Point at a card to read it.{plays && (ruled ? " Cards with a bright edge can be used now." : " Click it to play or move it, or drag it where it should go.")}</p>}
         </div>
       </aside>
 
       <div className="relative flex min-w-0 touch-manipulation flex-col items-center justify-between gap-1 max-lg:order-3 lg:pl-(--strip)">
         {effects.map(({ entry, effect: { at } }) => readKey(at).pile === "hand" && <Declared key={entry.n} n={entry.n} kind="effect" card={entry.ids?.[0]} className={`absolute inset-x-0 h-[calc(var(--h)*1.1)] lg:left-(--strip) ${readKey(at).seat === me ? "bottom-[calc(var(--h)*0.25)]" : "top-[calc(var(--h)*0.3)]"}`} />)}
+        {ruled && <Reveal key={playback?.since} entries={log.filter((e) => e.n > since && e.effect?.do === "show" && e.ids)} />}
         {!table.alone && hand(them)}
         <div className="relative grid grid-cols-[repeat(7,var(--w))] grid-rows-[repeat(5,var(--h))]">
           {([them, me] as const).flatMap((seat) => (table.alone && seat !== first ? [] : (["deck", "extra", "grave", "banished"] as const).map((pile) => pileCell(seat, pile))))}
@@ -542,15 +575,15 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
           onOpen={(e, card) => { setLooked(card); if (window.innerWidth < 1024) popup(e.currentTarget.getBoundingClientRect(), card.name, read(card, true)); }}
         />
       )}
-      {ask && !onTable && <Asking key={ask.n} ask={ask} title={askTitle!} cards={cards} names={names} chain={table.chain ?? []} nameOf={nameOf} placeName={placeName} textOf={(id) => (era !== null && cards[id]?.formats[era]?.text) || cards[id]?.text} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} who={solo && !table.alone ? names[ask.by] : null} onLook={look} />}
-      {table.shown && table.shown.n !== closedShow && (!solo || ruled) && !picking && (
+      {ask && !onTable && <Asking key={ask.n} ask={ask} title={askTitle!} cards={cards} placeName={placeName} textOf={textOf} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} noteOf={noteOf} reads={reads} onLook={look} />}
+      {table.shown && table.shown.n !== closedShow && !solo && !ruled && !picking && (
         <Shown
-          key={table.shown.n} floating={ruled}
-          title={ruled && seats.includes(table.shown.by) ? "You see" : seats.includes(table.shown.by) ? "You are showing" : `${names[table.shown.by]} shows${plays ? " you" : ""}`} ids={table.shown.ids} cards={cards} canPoint={ready && !ruled && !seats.includes(table.shown.by)}
+          key={table.shown.n}
+          title={seats.includes(table.shown.by) ? "You are showing" : `${names[table.shown.by]} shows${plays ? " you" : ""}`} ids={table.shown.ids} cards={cards} canPoint={ready && !seats.includes(table.shown.by)}
           onPoint={(index) => void send({ do: "point", shown: table.shown!.n, index })} onLook={look} onClose={() => setClosedShow(table.shown!.n)}
         />
       )}
-      {pop && <Popup key={pop.n} at={pop.at} title={pop.title} onClose={() => setPop((p) => (p?.n === pop.n ? null : p))}>{pop.node}</Popup>}
+      {pop && <Popup key={pop.n} at={pop.at} title={pop.title} onClose={() => { setPop((p) => (p?.n === pop.n ? null : p)); setHot(null); }}>{pop.node}</Popup>}
     </main>
   );
 }
