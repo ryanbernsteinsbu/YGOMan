@@ -97,8 +97,21 @@ export interface Ask {
   when?: "respond" | "trigger" | "must";
   /** What just happened, as a line of the log. Left out while there is a chain to respond to. */
   about?: Omit<SeenEntry, "n">;
+  /** What is picked has to add up to something, such as Levels. */
+  total?: Total;
   /** The card this is for: whose effect asks, or what is being summoned. */
   source?: number;
+}
+/** `values` holds what each pick can count as, and `must` the same for cards that are part of it anyway. */
+export interface Total { of: number; atLeast: boolean; must: number[][]; values: number[][] }
+/** Every total these picks can have. */
+export const totalsOf = ({ must, values }: Total, picks: number[]) => [...must, ...picks.map((p) => values[p])].reduce((totals, some) => [...new Set(totals.flatMap((t) => some.map((v) => t + v)))], [0]);
+/** An exact total, or at least that much without a card that isn't needed. */
+export function addsUp(total: Total, picks: number[]): boolean {
+  if (!total.atLeast) return totalsOf(total, picks).includes(total.of);
+  const cards = [...total.must, ...picks.map((p) => total.values[p])];
+  const low = cards.map((some) => Math.min(...some));
+  return Math.max(...totalsOf(total, picks)) >= total.of && low.reduce((a, b) => a + b, 0) - Math.min(...low) < total.of;
 }
 /** An activated effect that waits to resolve. The last one resolves first. */
 export interface ChainLink {

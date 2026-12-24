@@ -3,7 +3,7 @@ import {
   cardMatchesOpcode, OcgHintType, OcgLocation as L, type OcgMessage, OcgMessageType as M, type OcgOpCode, OcgPhase as P, OcgPosition as Pos, type OcgResponse, OcgResponseType as R, SelectBattleCMDAction as Battle,
   SelectIdleCMDAction as Idle,
 } from "ocgcore-wasm";
-import { type ChainLink, type Ask, type AskAnswer, type AskPick, type DuelCard, type DuelState, isOver, keyOf, type LogEntry, other, type Respond, type Seat, seenBy } from "@/core/duel-rules";
+import { addsUp, type ChainLink, type Ask, type AskAnswer, type AskPick, type DuelCard, type DuelState, isOver, keyOf, type LogEntry, other, type Respond, type Seat, seenBy, type Total } from "@/core/duel-rules";
 import { UserError } from "@/core/errors";
 import type { Referee, RuledGame, RuleLibrary } from "../types";
 import { board } from "./duel";
@@ -517,7 +517,7 @@ class Play {
       case M.SELECT_SUM: {
         const must = q.selects_must.reduce((sum, c) => sum + (c.amount & 0xffff), 0);
         const label = (amount: number) => [amount & 0xffff, amount >>> 16].filter(Boolean).join(" or ");
-        return cards(`${this.title(q.player, "Choose cards")} (${q.select_max ? "at least" : "exactly"} ${q.amount - must} in total)`, q.selects.map((c) => this.pick(c, { label: label(c.amount) })), Math.max(q.min, Number(must < q.amount)), q.select_max ? q.selects.length : Math.min(Math.max(q.max, 1), q.selects.length));
+        return { total: totalOf(q), ...cards(`${this.title(q.player, "Choose cards")} (${q.select_max ? "at least" : "exactly"} ${q.amount} in total)`, q.selects.map((c) => this.pick(c, { label: label(c.amount) })), Math.max(q.min, Number(must < q.amount)), q.select_max ? q.selects.length : Math.min(Math.max(q.max, 1), q.selects.length)) };
       }
       case M.SELECT_COUNTER: return cards(`Remove ${q.count} ${this.rules.strings.counter[q.counter_type] ?? "counter"}${q.count > 1 ? "s" : ""}`, q.cards.flatMap((c) => Array.from({ length: Math.min(c.count, q.count) }, () => this.pick(c, { label: "1 counter" }))), q.count, q.count);
       case M.SELECT_PLACE:
@@ -613,14 +613,7 @@ function toResponse(q: Question, play: Play, { picks, name }: { picks: number[];
 
 type Sum = Extract<Question, { type: typeof M.SELECT_SUM }>;
 const amounts = (amount: number) => [amount & 0xffff, amount >>> 16].filter((n, i) => n || !i);
-/** The engine's own rule: an exact total, or at least that much without a card that isn't needed. */
-function addsUp(q: Sum, picks: number[]): boolean {
-  const cards = [...q.selects_must, ...picks.map((p) => q.selects[p])].map((c) => amounts(c.amount));
-  if (!q.select_max) return cards.reduce((totals, values) => new Set([...totals].flatMap((t) => values.map((v) => t + v))), new Set([0])).has(q.amount);
-  const low = cards.map((values) => Math.min(...values));
-  const most = cards.reduce((sum, values) => sum + Math.max(...values), 0);
-  return most >= q.amount && low.reduce((a, b) => a + b, 0) - Math.min(...low) < q.amount;
-}
+const totalOf = (q: Sum): Total => ({ of: q.amount, atLeast: Boolean(q.select_max), must: q.selects_must.map((c) => amounts(c.amount)), values: q.selects.map((c) => amounts(c.amount)) });
 
 /** Says what is wrong with a choice in words. What slips through, the engine refuses. */
 function checkPicks(q: Question, ask: Ask, picks: number[]) {
@@ -628,7 +621,7 @@ function checkPicks(q: Question, ask: Ask, picks: number[]) {
   if (!picks.length && (ask.none || ask.kind === "name")) return;
   if (picks.length < ask.min || picks.length > ask.max) throw new UserError(ask.min === ask.max ? `Choose ${ask.min}.` : `Choose ${ask.min} to ${ask.max}.`);
   if (q.type === M.SELECT_TRIBUTE && picks.reduce((sum, p) => sum + (q.selects[p].release_param || 1), 0) < q.min) throw new UserError("That isn't enough to Tribute.");
-  if (q.type === M.SELECT_SUM && !addsUp(q, picks)) throw new UserError(q.select_max ? `The total has to be at least ${q.amount}, without cards that aren't needed for it.` : `The total has to be ${q.amount}.`);
+  if (q.type === M.SELECT_SUM && !addsUp(totalOf(q), picks)) throw new UserError(q.select_max ? `The total has to be at least ${q.amount}, without cards that aren't needed for it.` : `The total has to be ${q.amount}.`);
 }
 
 /** As in EDOPro: 0x7f marks effects that trigger now, and otherwise it counts the effects that suit this moment. */
@@ -654,7 +647,7 @@ function withoutAsking(q: Question, ask: Omit<Ask, "n">, respond: Respond | "nob
 }
 function firstSum(q: Sum): number[] {
   const grow = (picks: number[], from: number): number[] | null => {
-    if (picks.length >= q.min && addsUp(q, picks)) return picks;
+    if (picks.length >= q.min && addsUp(totalOf(q), picks)) return picks;
     for (let i = from; i < q.selects.length && (q.select_max || picks.length < q.max); i++) { const found = grow([...picks, i], i + 1); if (found) return found; }
     return null;
   };

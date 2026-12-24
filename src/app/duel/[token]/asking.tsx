@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CardImage } from "@/components/card-image";
 import { CardSearch } from "@/components/card-search";
 import type { Cards } from "@/core/deck-rules";
-import type { Ask, ChainLink } from "@/core/duel-rules";
+import { addsUp, type Ask, type ChainLink, totalsOf } from "@/core/duel-rules";
 import { Floating, Grip } from "./floating";
 import { Line } from "./side-panel";
 import { Back } from "./tiles";
@@ -31,7 +31,8 @@ function Buttons({ ask, picked, onAnswer }: { ask: Ask; picked: number[]; onAnsw
     return () => window.removeEventListener("keydown", press, true);
   }, [ask.n]);
   return <>
-    {ask.max > 1 && <button className="btn-main min-h-9!" disabled={picked.length < ask.min} onClick={() => onAnswer(picked)}><Check />Confirm{count(ask, picked.length)}</button>}
+    {ask.total && <span role="status" className="self-center text-sm tabular-nums">Total <b>{totalsOf(ask.total, picked).join(" or ")}</b> of {ask.total.of}</span>}
+    {ask.max > 1 && <button className="btn-main min-h-9!" disabled={picked.length < ask.min || (ask.total && !addsUp(ask.total, picked))} onClick={() => onAnswer(picked)}><Check />Confirm{count(ask, picked.length)}</button>}
     {ask.none && <button className="btn min-h-9!" onClick={() => onAnswer([])} ref={no} aria-keyshortcuts="Escape"><X />{ask.none}<kbd aria-hidden className="ml-1 rounded border border-line px-1 text-[0.65rem] text-muted pointer-coarse:hidden">Esc</kbd></button>}
   </>;
 }
@@ -95,7 +96,7 @@ export function Asking({ ask, title, chain, nameOf, placeName, textOf, picked, o
   const wanted = filter.trim().toLowerCase();
   const several = ask.max > 1;
   const mark = (i: number) => (ask.picks[i].chosen || picked.includes(i) ? "bg-accent/25 ring-3 ring-accent" : "");
-  const [heading, offer] = ask.when ? WHEN[ask.when] : [title, ""];
+  const [heading, offer] = !ask.when ? [title, ""] : ask.when === "trigger" && ask.picks.length === 1 ? ["Your effect can trigger", "You can activate"] : WHEN[ask.when];
   const point = (i: number) => { onLook(ask.picks[i].id ?? null); onPoint(ask.picks[i].uid ?? null); };
   /** Where all the cards are, if that is one place: then it is said once. */
   const place = ask.kind === "cards" && !ask.when && ask.picks.length > 1 && ask.picks.every((p) => p.zone && p.zone === ask.picks[0].zone) ? placeName(ask.picks[0].zone!) : null;

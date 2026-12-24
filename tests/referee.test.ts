@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { expect, test } from "vitest";
-import { type AskPick, boardFor, type DuelState, duelView, keyOf, playDuel, type Seat, seenBy, startDuel } from "@/core/duel-rules";
+import { addsUp, type AskPick, boardFor, type DuelState, duelView, keyOf, playDuel, type Seat, seenBy, startDuel } from "@/core/duel-rules";
 import type { RuledGame, RuleLibrary } from "@/games/types";
 import { board } from "@/games/ygo/duel";
 import { OcgCoreInternal } from "ocgcore-wasm";
@@ -407,6 +407,13 @@ test("the chain tells what an effect targets, and a set card stays a secret", as
   const target = Object.entries(d.s.zones).flatMap(([key, list]) => (/^1:s/.test(key) ? list : [])).find((c) => c.id === idOf("Mirror Force"))!;
   expect(d.s.chain).toMatchObject([{ by: 0, on: [target.uid] }]);
   expect(JSON.stringify(duelView(d.s, [0], 0).chain)).not.toContain(String(idOf("Mirror Force")));
+});
+
+test("a choice that has to add up: exact totals, cards that count as two numbers, and none too many", () => {
+  const exact = { of: 8, atLeast: false, must: [[1]], values: [[4], [3], [7, 3], [5]] };
+  expect([[], [0], [0, 1], [2], [2, 0], [2, 1], [0, 1, 2]].map((picks) => addsUp(exact, picks))).toEqual([false, false, true, true, true, false, false]);
+  const atLeast = { of: 8, atLeast: true, must: [], values: [[4], [4], [8], [1]] };
+  expect([[0], [0, 1], [2], [2, 3], [0, 1, 3]].map((picks) => addsUp(atLeast, picks))).toEqual([false, true, true, false, false]);
 });
 
 test("cards known from earlier duels keep their rules when the memory of files is emptied", async () => {
