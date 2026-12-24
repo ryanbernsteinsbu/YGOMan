@@ -403,17 +403,16 @@ test("looking at the table leaves no trace in the engine, so a duel played again
 });
 
 test("two Double Spells in a Graveyard don't ask each other forever if they can be used", async () => {
-  const d = await duel(["Double Spell", "Monster Reborn", "Monster Reborn"], ["Graceful Charity", "Double Spell", "Double Spell"], { classic: true });
-  await d.end();
-  await d.act(1, "Activate", "Graceful Charity"); await d.settle();
-  await d.pick(1, "Double Spell", "Double Spell"); await d.settle();
-  expect([...d.at(1, "grave")].sort()).toEqual(["Double Spell", "Double Spell", "Graceful Charity"]);
-  await d.end();
-  await d.act(0, "Activate", "Double Spell");
-  await d.pick(0, "Monster Reborn"); // the other one stays, to pay for a copied Double Spell
-  expect(d.s.ask!.picks.map((p) => nameOf(p.id)).sort()).toEqual(["Double Spell", "Double Spell", "Graceful Charity"]);
-  await d.pick(0, "Graceful Charity"); await d.settle();
-  expect(d.what).toMatch(/^0 cards ".*discard/i);
+  const d = await duel(["Double Spell", "Monster Reborn", "Monster Reborn"], ["Double Spell", "Double Spell"], { classic: true });
+  await d.end(); await d.end();
+  for (let i = 0; i < 2; i++) {
+    await d.end();
+    await d.go([d.find((p) => p.end === true)]); await d.settle();
+    await d.pick(1, "Double Spell"); await d.settle(); // seven cards in hand are too many
+  }
+  expect(d.at(1, "grave")).toEqual(["Double Spell", "Double Spell"]);
+  expect(d.s.ask).toMatchObject({ by: 0, kind: "turn" });
+  expect(d.can(0, "Double Spell")).toEqual(["Set"]); // nothing real to copy
 });
 
 test("Firebird (GOAT) grows when a face-up Winged Beast of its side is destroyed by battle", async () => {
