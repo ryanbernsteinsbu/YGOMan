@@ -238,3 +238,8 @@ test("tokens YGOPRODeck leaves out come from Project Ignis", () => {
   expect(found.map((c) => [c.id, c.race])).toEqual([[7, "Wyrm"]]);
   expect(buildCatalog(found, []).cards[0]).toMatchObject({ name: "Swordsoul Token", formats: {}, attributes: { frame: "token", kind: "Other" } });
 });
+
+test("only monsters have a monster type to count", () => {
+  const { cards } = buildCatalog([card(1, "Some Dragon"), card(2, "Some Spell", [], { frameType: "spell", humanReadableCardType: "Normal Spell", race: "Normal", attribute: undefined })], []);
+  expect(cards.map((c) => ygo.traitsOf(c.attributes).race)).toEqual([["Dragon"], undefined]);
+});

@@ -66,6 +66,7 @@ export const ygo = defineGame<YgoAttributes>({
   traitsOf: (a) => ({
     archetype: a.archetypes,
     ...(a.kind !== "Other" && { type: [a.kind] }),
+    ...(a.kind === "Monster" && { race: [a.race] }),
     ...(a.attribute && { attribute: [a.attribute] }),
   }),
   groupOf: (a) => (a.kind === "Other" ? null : { group: a.kind, part: a.kind === "Monster" ? monsterPart(a.frame) : a.race }),

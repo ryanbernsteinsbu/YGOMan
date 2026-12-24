@@ -47,7 +47,7 @@ export const deck: DeckSettings = {
   handSize: 5,
   traits: [
     { id: "archetype", name: "Archetypes", of: "cards", tag: true },
-    { id: "type", name: "Card types", of: "cards", colors: { Monster: "var(--series-2)", Spell: "var(--series-3)", Trap: "var(--series-7)" } },
+    { id: "race", name: "Monster types", of: "monsters" },
     {
       id: "attribute", name: "Attributes", of: "monsters",
       colors: {
