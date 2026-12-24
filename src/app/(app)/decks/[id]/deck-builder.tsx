@@ -20,6 +20,7 @@ import { GRID, GroupCounts } from "./group-counts";
 import { CardDetails } from "./card-details";
 import { CardIcons, HoverWindow, TileFace } from "./card-tile";
 import { DeckSearch } from "./deck-search";
+import { DeckWindow } from "./deck-window";
 import { SearchPanel } from "./search-panel";
 import { TraitChart } from "./trait-chart";
 import { useAutosave } from "./use-autosave";
@@ -293,32 +294,34 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
           )}
           <p role="status" className="mt-2 min-h-5 text-sm text-danger">{message ?? server.error}</p>
 
-          {game.zones.map((zone) => {
-            const ids = doc.zones[zone.id] ?? [];
-            return (
-              <section
-                key={zone.id} aria-label={zone.name}
-                className={`panel mt-2 p-3 ${total && problems.badZones.has(zone.id) ? "border-danger" : ""}`}
-                onDragOver={(e) => { e.preventDefault(); aim(zone.id, ids.length - 1, "right"); }}
-                onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setGap(null); }}
-                onDrop={(e) => { e.preventDefault(); drop({ zone: zone.id, index: ids.length }); }}
-              >
-                <h2 className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
-                  {zone.name}
-                  <span className={`text-sm font-normal tabular-nums ${total && problems.badZones.has(zone.id) ? "text-danger" : "text-muted"}`}>{ids.length}{zone.max < MAX_ZONE && ` of ${zone.min ? `${zone.min}–${zone.max}` : zone.max}`}</span>
-                  {zone === game.zones[0] && !readOnly && (
-                    <span className="ml-auto flex flex-wrap items-center gap-1 text-sm font-normal text-muted">Sort
-                      {[["type", "Type"], ["name", "Name"], ...game.filters.filter((f) => f.kind === "range" && ["level", "atk"].includes(f.id)).map((f) => [f.id, f.label]), ...(usesPoints ? [["points", "Points"]] : [])]
-                        .map(([by, label]) => <button key={by} className="chip" disabled={!total} onClick={() => edit((d) => sortDeck(d, cards, game, by))}>{label}</button>)}
-                    </span>
-                  )}
-                </h2>
-                {ids.length
-                  ? <ul className={GRID}>{ids.map((id, index) => tile(id, { zone: zone.id, index }))}</ul>
-                  : <p className="py-4 text-center text-sm text-muted">{readOnly ? "Empty" : zone.any ? "Drag cards here, or hold Shift and click one in the search." : "Click a card in the search to add it."}</p>}
-              </section>
-            );
-          })}
+          <DeckWindow>
+            {game.zones.map((zone) => {
+              const ids = doc.zones[zone.id] ?? [];
+              return (
+                <section
+                  key={zone.id} aria-label={zone.name}
+                  className={`panel mt-2 p-3 ${total && problems.badZones.has(zone.id) ? "border-danger" : ""}`}
+                  onDragOver={(e) => { e.preventDefault(); aim(zone.id, ids.length - 1, "right"); }}
+                  onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setGap(null); }}
+                  onDrop={(e) => { e.preventDefault(); drop({ zone: zone.id, index: ids.length }); }}
+                >
+                  <h2 className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
+                    {zone.name}
+                    <span className={`text-sm font-normal tabular-nums ${total && problems.badZones.has(zone.id) ? "text-danger" : "text-muted"}`}>{ids.length}{zone.max < MAX_ZONE && ` of ${zone.min ? `${zone.min}–${zone.max}` : zone.max}`}</span>
+                    {zone === game.zones[0] && !readOnly && (
+                      <span className="ml-auto flex flex-wrap items-center gap-1 text-sm font-normal text-muted">Sort
+                        {[["type", "Type"], ["name", "Name"], ...game.filters.filter((f) => f.kind === "range" && ["level", "atk"].includes(f.id)).map((f) => [f.id, f.label]), ...(usesPoints ? [["points", "Points"]] : [])]
+                          .map(([by, label]) => <button key={by} className="chip" disabled={!total} onClick={() => edit((d) => sortDeck(d, cards, game, by))}>{label}</button>)}
+                      </span>
+                    )}
+                  </h2>
+                  {ids.length
+                    ? <ul className={GRID}>{ids.map((id, index) => tile(id, { zone: zone.id, index }))}</ul>
+                    : <p className="py-4 text-center text-sm text-muted">{readOnly ? "Empty" : zone.any ? "Drag cards here, or hold Shift and click one in the search." : "Click a card in the search to add it."}</p>}
+                </section>
+              );
+            })}
+          </DeckWindow>
 
           {total > 0 && problems.messages.length > 0 && (
             <section className="mt-4 text-sm text-danger" aria-label="Problems">

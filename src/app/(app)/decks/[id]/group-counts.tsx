@@ -5,7 +5,7 @@ import type { Cards } from "@/core/deck-rules";
 import type { DeckSettings } from "@/games/types";
 
 /** Up to 10 cards in a row, which grow with the page. */
-export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(max(4.25rem,(100%-9*0.375rem)/10-0.5px),1fr))] gap-1.5";
+export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(max(var(--least-card,4.25rem),(100%-9*0.375rem)/10-0.5px),1fr))] gap-1.5";
 
 /** How many cards of each kind there are. Pressing one shows its parts. */
 export function GroupCounts({ ids, cards, groups, children }: { ids: number[]; cards: Cards; groups: DeckSettings["groups"]; children?: ReactNode }) {
