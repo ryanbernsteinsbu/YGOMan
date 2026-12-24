@@ -4,15 +4,16 @@ import { z } from "zod";
 import type { Db } from "@/db";
 import { card, duel, user } from "@/db/schema";
 import { getGame } from "@/games";
-import type { DuelBoard } from "@/games/types";
+import type { DuelBoard, RuledGame } from "@/games/types";
 import { allIds, type Cards, findProblems, MAX_ZONE, switchFormat } from "./deck-rules";
 import { cardsForFormat, getDeck, loadDeckCards } from "./decks";
 import { cubeParts } from "./draft-rules";
-import { boardFor, DuelMove, type DuelState, duelView, playDuel, type Seat, startDuel, type TableView } from "./duel-rules";
+import { type AskAnswer, boardFor, DuelMove, type DuelState, duelView, isOver, keyOf, other, playDuel, RESPOND, type Respond, type Seat, startDuel, type TableView } from "./duel-rules";
 import { UserError } from "./errors";
 import { friendIds, markOnline } from "./friends";
 import type { Step } from "./replay-rules";
-import { addStep, endReplay, startReplay } from "./replays";
+import { addSteps, endReplay, startReplay } from "./replays";
+import { latestRelease, libraryOf } from "./rule-files";
 
 type Zones = Record<string, number[]>;
 export interface Duelist {
@@ -24,6 +25,8 @@ export interface Duelist {
   wins: number;
   /** Lost the last game, so they choose who starts the next. */
   lost?: boolean;
+  /** In automatic duels: when to ask if they want to respond. */
+  respond?: Respond;
 }
 type Row = typeof duel.$inferSelect;
 export interface DuelViewer { id: string; name: string }
@@ -38,6 +41,9 @@ export const DuelAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("side"), into: z.array(z.number().int().positive()).min(1).max(100), out: z.array(z.number().int().positive()).min(1).max(100) }),
   z.object({ type: z.literal("ready"), ready: z.boolean() }),
   z.object({ type: z.literal("move"), as: z.union([z.literal(0), z.literal(1)]), move: DuelMove }),
+  /** The answer to what an automatic duel asked. */
+  z.object({ type: z.literal("answer"), as: z.union([z.literal(0), z.literal(1)]), n: z.number().int(), picks: z.array(z.number().int().min(0)).max(200), name: z.number().int().positive().optional() }),
+  z.object({ type: z.literal("respond"), respond: z.enum(RESPOND) }),
   z.object({ type: z.literal("again") }),
   z.object({ type: z.literal("close") }),
 ]);
@@ -78,30 +84,58 @@ async function readDeck(db: Db, userId: string, id: number, format: string | nul
 /** What someone without a seat may see. */
 const openCards = (state: DuelState) => [...new Set(cardsIn({ table: duelView(state, [], 0) }))];
 
+const refereeOf = async (game: string) => {
+  const { referee, name } = getGame(game);
+  if (!referee) throw new UserError(`${name} can't be played automatically yet.`);
+  return referee();
+};
+const externalIds = async (db: Db, ids: number[]) => new Map((await db.select({ id: card.id, externalId: card.externalId }).from(card).where(inArray(card.id, [...new Set(ids)]))).map((c) => [c.id, c.externalId]));
+
+/** Refuses decks with cards the rules don't cover, and says which. */
+async function checkRules(db: Db, game: string, deck: NonNullable<Duelist["deck"]>) {
+  const release = await latestRelease(db, game);
+  if (release === null) throw new UserError("The rules for automatic duels haven't been loaded yet. Run the import first.");
+  const { main, extra } = partsOf(game, deck.zones);
+  const names = await externalIds(db, [...main, ...extra]);
+  const unknown = await (await refereeOf(game)).unknown([...names.values()], libraryOf(db, game, release));
+  if (!unknown.length) return;
+  const cards = await db.select({ name: card.name }).from(card).where(and(eq(card.game, game), inArray(card.externalId, unknown))).orderBy(card.name);
+  throw new UserError(`${deck.name} can't be played automatically, because the rules don't have ${cards.slice(0, TOLD).map((c) => c.name).join(", ")}${cards.length > TOLD ? ` and ${cards.length - TOLD} more` : ""} yet.`);
+}
+
 /** A new game, and the recording of it. */
-const begin = async (tx: Db, row: Pick<Row, "game">, players: Duelist[]) => {
+const begin = async (tx: Db, row: Pick<Row, "game" | "automatic">, players: Duelist[]) => {
   const parts = players.map((p) => (p.deck ? partsOf(row.game, p.deck.zones) : { main: [], extra: [] }));
+  if (row.automatic && !players[1].deck) {
+    // Someone testing alone still needs an opponent the rules can work with.
+    const { nobody } = await refereeOf(row.game);
+    const ids = await libraryOf(tx, row.game, 0).cardIds(nobody);
+    parts[1].main = nobody.flatMap((id) => ids.get(id) ?? []);
+  }
   const chooser: Seat | null = isSolo(players) ? 0 : players[0].lost ? 0 : players[1].lost ? 1 : null;
   const state = startDuel(boardOf(row), [parts[0], parts[1]], chooser, Date.now());
-  return { status: "playing" as const, state, open: openCards(state), replay: await startReplay(tx, row.game, players, state) };
+  if (row.automatic) state.ruled = true;
+  return { ruled: null, status: "playing" as const, state, open: openCards(state), replay: await startReplay(tx, row.game, players, state) };
 };
 
 /** Opens a table with your deck: to test alone, against a second deck if you like, or to wait for a friend. */
-export async function createDuel(db: Db, me: DuelViewer, input: { deck: number; format: string | null; solo: boolean; against: number | null; friend: string | null }) {
-  const { format } = input;
+export async function createDuel(db: Db, me: DuelViewer, input: { deck: number; format: string | null; solo: boolean; against: number | null; friend: string | null; automatic?: boolean }) {
+  const { format, automatic = false } = input;
   const { game, deck } = await readDeck(db, me.id, input.deck, format);
+  if (automatic) await checkRules(db, game, deck);
   const token = randomBytes(12).toString("base64url");
   const player = { id: me.id, name: me.name, deck, ready: false, wins: 0 };
   if (input.solo) {
     const second = input.against === null ? null : await readDeck(db, me.id, input.against, format);
     if (second && second.game !== game) throw new UserError("Both decks have to be for the same game.");
+    if (automatic && second) await checkRules(db, game, second.deck);
     const players: Duelist[] = [player, { ...player, name: second ? "Opponent" : "Nobody", deck: second?.deck ?? null }];
-    await db.transaction(async (tx) => { await tx.insert(duel).values({ token, hostId: me.id, game, format, players, ...await begin(tx, { game }, players) }); });
+    await db.transaction(async (tx) => { await tx.insert(duel).values({ token, hostId: me.id, game, format, automatic, players, ...await begin(tx, { game, automatic }, players) }); });
     return token;
   }
   boardOf({ game });
   if (input.friend) await checkFriend(db, me.id, input.friend);
-  await db.insert(duel).values({ token, hostId: me.id, game, format, players: [player], invited: input.friend ? [input.friend] : [] });
+  await db.insert(duel).values({ token, hostId: me.id, game, format, automatic, players: [player], invited: input.friend ? [input.friend] : [] });
   return token;
 }
 
@@ -155,6 +189,7 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
       playersOnly(); waitingOnly();
       const { game, deck } = await readDeck(tx, me.id, action.deck, row.format);
       if (game !== row.game) throw new UserError("Both decks have to be for the same game.");
+      if (row.automatic) await checkRules(tx, game, deck);
       await save({ players: withMine({ deck, ready: false }) });
       return;
     }
@@ -192,24 +227,59 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
       const { move } = action;
       if (move.do === "token" && !await tx.$count(card, and(eq(card.id, move.id), isToken(row.game)))) throw new UserError("That isn't a token.");
       const state = playDuel(row.state, boardOf(row), action.as, move);
-      const ended = row.state.winner === null && state.winner !== null;
-      if (row.replay && row.state.winner === null) await addStep(tx, row.replay, row.state, state);
-      if (ended) await endReplay(tx, row.replay, state);
-      await save({
-        state, open: openCards(state), ...(ended && { status: "over", replay: state.turn ? row.replay : null, players: row.players.map((p, seat) => ({ ...p, ready: false, wins: p.wins + Number(seat === state.winner), lost: seat !== state.winner })) }),
-      });
+      if (state.ruled && move.do === "first") {
+        const release = await latestRelease(tx, row.game);
+        if (release === null) throw new UserError("The rules for automatic duels haven't been loaded yet.");
+        await goOn(state, { seed: randomBytes(32).toString("hex").match(/.{16}/g)!.join("-"), release, first: state.active, classic: Boolean(boardOf(row).drawsFirst), decks: await decksOf(state), answers: [] }, null);
+      } else await finish([row.state, state]);
       return;
     }
+    case "answer": {
+      playersOnly();
+      if (!seats.includes(action.as)) throw new UserError("That's your opponent's to do.");
+      const { state, ruled } = row;
+      if (!state?.ask || !ruled || state.ask.by !== action.as || state.ask.n !== action.n) throw new UserError("The duel has moved on. Look again.");
+      await goOn(state, ruled, action);
+      return;
+    }
+    case "respond":
+      playersOnly();
+      await save({ players: withMine({ respond: action.respond }) });
+      return;
     case "again":
       playersOnly();
       if (isSolo(row.players)) { await endReplay(tx, row.replay, row.state); await save(await begin(tx, row, row.players)); return; }
       if (row.status !== "over") throw new UserError("Finish this game first.");
-      await save({ status: "waiting", state: null, replay: null });
+      await save({ status: "waiting", state: null, ruled: null, replay: null });
       return;
     case "close":
       playersOnly();
       await endReplay(tx, row.replay, row.state);
       await tx.delete(duel).where(eq(duel.token, token));
+  }
+
+  /** The decks as they lie, from the bottom up. */
+  async function decksOf(state: DuelState): Promise<RuledGame["decks"]> {
+    const pile = (seat: Seat, name: "deck" | "extra") => state.zones[keyOf(seat, name)].map((c) => c.id).reverse();
+    const names = await externalIds(tx, ([0, 1] as const).flatMap((seat) => [...pile(seat, "deck"), ...pile(seat, "extra")]));
+    const deck = (seat: Seat) => ({ main: pile(seat, "deck").map((id) => names.get(id)!), extra: pile(seat, "extra").map((id) => names.get(id)!) });
+    return [deck(0), deck(1)];
+  }
+  /** Lets the referee play until someone has to decide something. */
+  async function goOn(state: DuelState, ruled: RuledGame, answer: AskAnswer | null) {
+    const respond = row.players.map((p) => (p.deck ? (isSolo(row.players) ? row.players[0] : p).respond ?? "auto" : "nobody"));
+    const { states, answers } = await (await refereeOf(row.game)).play(ruled, state, answer, [respond[0], respond[1]], libraryOf(tx, row.game, ruled.release));
+    await finish([row.state!, ...states], { ...ruled, answers: [...ruled.answers, ...answers] });
+  }
+  /** Saves and records the last of these states. The first is the one from before. */
+  async function finish(states: DuelState[], ruled?: RuledGame) {
+    const [before, state] = [states[0], states.at(-1)!];
+    const ended = !isOver(before) && isOver(state);
+    if (row.replay && !isOver(before)) await addSteps(tx, row.replay, states);
+    if (ended) await endReplay(tx, row.replay, state);
+    await save({
+      state, open: openCards(state), ...(ruled && { ruled }), ...(ended && { status: "over", replay: state.turn ? row.replay : null, players: row.players.map((p, seat) => ({ ...p, ready: false, wins: p.wins + Number(seat === state.winner), lost: state.winner === other(seat as Seat) })) }),
+    });
   }
 });
 
@@ -239,6 +309,7 @@ export async function roomView(db: Db, row: Row, me: DuelViewer, online: boolean
   const invited = row.hostId === me.id && row.invited.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, row.invited)) : [];
   return {
     key: `${row.version}.${online.map(Number).join("")}`, version: row.version, status: row.status, seats, invited,
+    automatic: row.automatic, respond: mine?.respond ?? "auto" as Respond,
     isHost: row.hostId === me.id, solo: isSolo(row.players), format: row.format, formats: formatsOf(row.players),
     players: row.players.map((p, seat) => ({ name: p.name, wins: p.wins, ready: p.ready, hasDeck: p.deck !== null, online: online[seat] ?? false })),
     deck: row.status === "waiting" ? mine?.deck ?? null : null,
@@ -257,7 +328,7 @@ export interface DuelUpdate { view: RoomView; cards: Cards }
 export const cardsIn = ({ table, deck }: { table: TableView | Step | null; deck?: RoomView["deck"] }) => [
   ...Object.values(deck?.zones ?? {}).flat(),
   ...Object.values(table?.zones ?? {}).flatMap((zone) => zone?.cards.flatMap((c) => c.id ?? []) ?? []),
-  ...table?.log?.flatMap((entry) => entry.ids ?? []) ?? [], ...table?.shown?.ids ?? [],
+  ...table?.log?.flatMap((entry) => entry.ids ?? []) ?? [], ...table?.shown?.ids ?? [], ...table?.ask?.picks.flatMap((p) => p.id ?? []) ?? [],
 ];
 
 const plays = (userId: string) => sql`${duel.players} @> ${JSON.stringify([{ id: userId }])}::jsonb`;

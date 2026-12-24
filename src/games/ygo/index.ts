@@ -36,6 +36,8 @@ export const ygo = defineGame<YgoAttributes>({
   name: "Yu-Gi-Oh!",
   attributes: Attributes,
   loadCatalog,
+  // Loaded when it is needed, because it brings the whole duel engine.
+  referee: async () => (await import("./referee")).referee,
   describe(a) {
     const isMonster = a.kind === "Monster";
     const stats: [string, string | number | null][] = [

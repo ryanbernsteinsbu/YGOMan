@@ -9,6 +9,8 @@ import { replayView, stepBetween } from "./replay-rules";
 
 export interface ReplayPlayer { id: string; name: string; deck: string | null }
 
+/** The winner of a game nobody won. */
+export const DRAW = 2;
 /** How long a finished game stays that nobody saved. */
 export const KEEP_DAYS = 7;
 const saved = sql`cardinality(${replay.savedBy}) > 0`;
@@ -24,9 +26,10 @@ export async function startReplay(tx: Db, game: string, players: Duelist[], stat
   return token;
 }
 
-export async function addStep(tx: Db, token: string, before: DuelState, after: DuelState) {
-  const step = stepBetween(before, after);
-  if (step) await tx.insert(replayStep).values({ replay: token, step });
+/** Records each state after the first as a step. */
+export async function addSteps(tx: Db, token: string, states: DuelState[]) {
+  const steps = states.slice(1).flatMap((state, i) => stepBetween(states[i], state) ?? []);
+  if (steps.length) await tx.insert(replayStep).values(steps.map((step) => ({ replay: token, step })));
 }
 
 /** The ids of all cards on the table or in the log at any time. */
@@ -37,7 +40,7 @@ const cardsSeen = (token: string) => sql`array(select distinct id::int from (
 /** Closes the recording of a game that is over or was left. Games without a first turn aren't worth keeping. Also clears out old ones. */
 export async function endReplay(tx: Db, token: string | null, state: DuelState | null) {
   if (token && !state?.turn) await tx.delete(replay).where(eq(replay.token, token));
-  else if (token && state) await tx.update(replay).set({ cards: cardsSeen(token), winner: state.winner, turns: state.turn, endedAt: new Date() }).where(and(eq(replay.token, token), sql`${replay.endedAt} is null`));
+  else if (token && state) await tx.update(replay).set({ cards: cardsSeen(token), winner: state.draw ? DRAW : state.winner, turns: state.turn, endedAt: new Date() }).where(and(eq(replay.token, token), sql`${replay.endedAt} is null`));
   await tx.delete(replay).where(and(isNotNull(replay.endedAt), sql`not ${saved}`, sql`not ${recent}`));
 }
 

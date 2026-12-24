@@ -2,6 +2,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { saveCatalog } from "@/core/catalog";
 import { savePlayedWith } from "@/core/played-with";
+import { saveRules } from "@/core/rule-files";
 import { db } from "@/db";
 import { games, getGame } from "@/games";
 
@@ -14,6 +15,16 @@ for (const game of process.argv[2] ? [getGame(process.argv[2])] : games) {
   await writeFile(`${dir}/unmatched.txt`, catalog.unmatched.join("\n"));
   console.log(`Saved ${saved.cards} cards and ${saved.printings} printings.`);
   console.log(`${saved.unmatched} products matched no card; see ${dir}/unmatched.txt`);
+  if (game.referee) {
+    console.log("Loading the rules for automatic duels.");
+    try {
+      const files = await (await game.referee()).loadRules(dir, catalog.cards);
+      console.log(`${await saveRules(db, game, files)} of ${files.length} rule files are new or changed.`);
+    } catch (error) {
+      console.error("The rules didn't load, so the old ones stay.", error);
+      process.exitCode = 1;
+    }
+  }
   if (!game.loadDecks) continue;
   console.log("Loading recent tournament decks. The first run takes about 10 minutes.");
   try {

@@ -1,4 +1,5 @@
 import type { DraftEvent } from "@/core/draft-events";
+import type { AskAnswer, DuelState, Respond, Seat } from "@/core/duel-rules";
 import type { ZodType } from "zod";
 
 export interface CatalogCard<Attrs> {
@@ -159,6 +160,43 @@ export interface DuelBoard {
   related: { trait: string; field: string };
 }
 
+/** A game played by the rules, as it is stored. Playing it again from the start with the same answers gives the same game. */
+export interface RuledGame {
+  /** Also what tells this game from others. */
+  seed: string;
+  /** Rules that came later aren't used. */
+  release: number;
+  first: Seat;
+  /** The older rules, from before some parts of the board existed. */
+  classic: boolean;
+  /** By seat, as list ids, shuffled. */
+  decks: [RuledDeck, RuledDeck];
+  answers: string[];
+}
+export interface RuledDeck { main: string[]; extra: string[] }
+export interface RuleFile { name: string; body: string }
+/** Where a referee finds its rules and the ids of cards. Names that don't exist are left out. */
+export interface RuleLibrary {
+  read(names: string[]): Promise<Map<string, string>>;
+  cardIds(externalIds: string[]): Promise<Map<string, number>>;
+  /** The list id of a card, for someone who names it. */
+  externalId(id: number): Promise<string | null>;
+}
+/** Plays a game by its rules: it knows what may be done, asks for it and carries it out. */
+export interface Referee {
+  /** Everything it needs to know, for the import to store. `cards` are the ones the app has. */
+  loadRules(cacheDir: string, cards: { externalId: string; listIds: string[]; name: string }[]): Promise<RuleFile[]>;
+  /** What someone who isn't there plays with, as list ids. */
+  nobody: string[];
+  /** The list ids it can't play with. */
+  unknown(externalIds: string[], library: RuleLibrary): Promise<string[]>;
+  /**
+   * Goes on until someone has to decide something. Returns the table after each thing that happened, the last with the
+   * next question, and the answers to add to the game. Without an answer it starts the game.
+   */
+  play(game: RuledGame, state: DuelState, answer: AskAnswer | null, respond: [Respond | "nobody", Respond | "nobody"], library: RuleLibrary): Promise<{ states: DuelState[]; answers: string[] }>;
+}
+
 /**
  * Everything the app needs to know about one game. To add a game, write a module
  * and list it in ./index.ts. Nothing else should need to change.
@@ -185,6 +223,8 @@ export interface GameModule<Attrs = unknown> {
   draftEvents?: { name: string; list: DraftEvent[] };
   /** The table for playing by hand. */
   duel?: DuelBoard;
+  /** Plays duels by the rules. Without it, the table is only for playing by hand. */
+  referee?: () => Promise<Referee>;
 }
 
 /** Checks stored JSON before a module reads it, so callers needn't know its type. */

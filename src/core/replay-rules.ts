@@ -13,7 +13,7 @@ export function replayView(s: DuelState, after = s.logged): TableView {
     const { pile } = readKey(key);
     return [key, pile === "deck" || pile === "extra" ? { ...zone, cards: zone.cards.filter((card) => card.up) } : zone];
   }));
-  return { ...view, zones, looking: [null, null] };
+  return { ...view, zones, looking: [null, null], ask: null, asked: null };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

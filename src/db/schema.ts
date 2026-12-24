@@ -10,6 +10,7 @@ import type { DuelState, Seat, TableView } from "../core/duel-rules";
 import type { Duelist } from "../core/duels";
 import type { Partner } from "../core/played-with";
 import type { Step } from "../core/replay-rules";
+import type { RuledGame } from "../games/types";
 import type { ReplayPlayer } from "../core/replays";
 import type { FormatRule } from "../games/types";
 
@@ -248,6 +249,9 @@ export const duel = pgTable("duel", {
   /** Both decks have to be legal in it. null plays without a banlist. */
   format: text(),
   state: jsonb().$type<DuelState>(),
+  /** The app plays it by the game's rules, and `ruled` is what it needs to play it again from the start. */
+  automatic: boolean().notNull().default(false),
+  ruled: jsonb().$type<RuledGame>(),
   /** Every card that everyone at the table can see now or in the log. People without an account may load pictures of these. */
   open: integer().array().notNull().default([]),
   /** Where this game is being recorded. */
@@ -258,6 +262,15 @@ export const duel = pgTable("duel", {
   createdAt: now(),
   updatedAt: now(),
 }, (t) => [index().using("gin", t.players), index().using("gin", t.invited)]);
+
+/** What a game's referee knows: card scripts and the like. Rows are only added, so a duel keeps the rules it began with. */
+export const ruleFile = pgTable("rule_file", {
+  game: text().notNull(),
+  name: text().notNull(),
+  /** Goes up with each import that changed something. The newest one a duel may use counts. */
+  release: integer().notNull(),
+  body: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.game, t.name, t.release] })]);
 
 /** One recorded game. It outlives its duel. */
 export const replay = pgTable("replay", {
@@ -270,7 +283,8 @@ export const replay = pgTable("replay", {
   first: jsonb().$type<TableView>().notNull(),
   /** Every card there is to see, filled in when the game ends. People without an account may load pictures of these. */
   cards: integer().array().notNull().default([]),
-  winner: integer().$type<Seat>(),
+  /** 2 is a draw. */
+  winner: integer().$type<Seat | 2>(),
   turns: integer().notNull().default(0),
   /** Players who keep it. Without any, it is deleted some days after the game. */
   savedBy: text().array().notNull().default([]),

@@ -58,10 +58,47 @@ export interface LogEntry {
   ids?: number[];
   /** How many cards, where the ids were taken out for someone who may not know them. */
   count?: number;
-  /** Only this player may know the cards. */
-  only?: Seat;
+  /** Only this player may know the cards, or only the two who play. */
+  only?: Seat | "players";
   effect?: Effect;
 }
+
+/** One thing someone can pick. What it leaves out can't be told from the table. */
+export interface AskPick {
+  label?: string;
+  /** The card to show. */
+  id?: number;
+  /** Which card on the table it is about. */
+  uid?: number;
+  /** The place to choose, or where the card is. */
+  zone?: string;
+  /** For the buttons of a turn: enters this phase, or ends the turn. */
+  phase?: number;
+  end?: true;
+  /** Is part of the choice already. Picking it takes it out again. */
+  chosen?: true;
+}
+/** What a game that plays by its rules wants to know before it goes on. */
+export interface Ask {
+  by: Seat;
+  /** The number of this question, so an answer that comes late isn't taken for the next one. */
+  n: number;
+  /** turn: do one thing. cards, zones, options: pick from the list. name: any card there is. */
+  kind: "turn" | "cards" | "zones" | "options" | "name";
+  text: string;
+  picks: AskPick[];
+  min: number;
+  max: number;
+  /** The order they are picked in counts. */
+  ordered?: true;
+  /** What it is called to pick nothing, if that is allowed. */
+  none?: string;
+}
+/** Which picks, in order, or the id of the named card. */
+export interface AskAnswer { n: number; picks: number[]; name?: number }
+/** When someone is asked if they want to respond: when it matters, whenever they could, or only if they must. */
+export const RESPOND = ["auto", "on", "off"] as const;
+export type Respond = (typeof RESPOND)[number];
 
 export interface DuelState {
   /** Cards by place. In a pile the first card is the top one. In a zone it is the card itself, with its materials after it. */
@@ -80,7 +117,7 @@ export interface DuelState {
   alone: boolean;
   /** Who is looking through their deck, and at which cards. null is all of it. */
   looking: [{ uids: number[] | null } | null, { uids: number[] | null } | null];
-  shown: { n: number; by: Seat; ids: number[] } | null;
+  shown: { n: number; by: Seat; ids: number[]; only?: LogEntry["only"] } | null;
   thinking: [boolean, boolean];
   log: LogEntry[];
   logged: number;
@@ -88,7 +125,15 @@ export interface DuelState {
   start: number;
   nextUid: number;
   winner: Seat | null;
+  /** The game is over and nobody won. */
+  draw?: true;
+  /** The app plays this game by its rules, so nothing is moved by hand. */
+  ruled?: true;
+  ask?: Ask | null;
+  /** Cards that already lie under one that isn't in play yet, by its uid. */
+  under?: Record<number, DuelCard[]>;
 }
+export const isOver = (s: Pick<DuelState, "winner" | "draw">) => s.winner !== null || Boolean(s.draw);
 
 const Uid = z.number().int().positive();
 const Side = z.union([z.literal(0), z.literal(1)]);
@@ -206,7 +251,8 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
   const s = structuredClone(old);
   s.thinking ??= [false, false]; // both are missing in games saved by an older version
   s.started ??= true;
-  if (s.winner !== null && !TALK.includes(move.do)) throw new UserError("This game is over.");
+  if (isOver(s) && !TALK.includes(move.do)) throw new UserError("This game is over.");
+  if (s.ruled && s.turn > 0 && !["concede", ...TALK].includes(move.do)) throw new UserError("This duel follows the rules, so cards can't be moved by hand.");
   if (s.turn === 0 && !["first", "concede", ...TALK].includes(move.do)) throw new UserError("First choose who goes first.");
 
   const slotOf = (key: string) => {
@@ -299,10 +345,9 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       if (s.turn !== 0) throw new UserError("The game has already started.");
       if (seat !== s.chooser) throw new UserError("Your opponent chooses who goes first.");
       s.active = move.first || s.alone ? seat : other(seat);
-      s.turn = 1;
-      s.started = true;
-      for (const side of [0, 1] as const) s.zones[keyOf(side, "hand")] = s.zones[keyOf(side, "deck")].splice(0, board.hand + Number(Boolean(board.drawsFirst) && side === s.active));
-      log(`${move.first ? "goes" : "chooses to go"} ${move.first ? "first" : "second"}`, { effect: { do: "draw" } });
+      if (!s.ruled) { s.turn = 1; s.started = true; }
+      if (!s.ruled) for (const side of [0, 1] as const) s.zones[keyOf(side, "hand")] = s.zones[keyOf(side, "deck")].splice(0, board.hand + Number(Boolean(board.drawsFirst) && side === s.active));
+      log(`${move.first ? "goes" : "chooses to go"} ${move.first ? "first" : "second"}`, s.ruled ? {} : { effect: { do: "draw" } });
       break;
     case "draw":
       moveCards(deckOf(move.n), "hand", {}, "draws %");
@@ -477,6 +522,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
       break;
     case "concede":
       s.winner = other(seat);
+      s.ask = null;
       log("gives up");
   }
   s.log = s.log.slice(-MAX_LOG);
@@ -485,6 +531,7 @@ export function playDuel(old: DuelState, board: DuelBoard, seat: Seat, move: Due
 
 export type SeenCard = Omit<DuelCard, "id" | "home" | "owner"> & { id: number | null };
 export type SeenEntry = Omit<LogEntry, "only">;
+const mayKnow = (only: LogEntry["only"], seats: Seat[]) => only === undefined || (only === "players" ? seats.length > 0 : seats.includes(only));
 
 /** The table as one player may see it. Someone testing alone holds both seats, and someone watching holds none. */
 export function duelView(s: DuelState, seats: Seat[], after: number) {
@@ -497,12 +544,15 @@ export function duelView(s: DuelState, seats: Seat[], after: number) {
     });
     return [key, { count: cards.length, cards: seen }];
   }));
-  const { start, life, turn, chooser, rolls, active, started, phase, alone, shown, thinking, winner } = s;
+  const { start, life, turn, chooser, rolls, active, started, phase, alone, shown, thinking, winner, draw, ruled, ask } = s;
   return {
-    zones, start, life, turn, chooser, rolls, active, phase, alone, shown, winner, started: started ?? true, thinking: thinking ?? [false, false],
+    zones, start, life, turn, chooser, rolls, active, phase, alone, shown: shown && mayKnow(shown.only, seats) ? { n: shown.n, by: shown.by, ids: shown.ids } : null, winner, draw, ruled, started: started ?? true, thinking: thinking ?? [false, false],
     looking: s.looking.map((look) => look && { some: look.uids !== null }),
+    /** Others only learn who is being asked. */
+    asked: ask?.by ?? null,
+    ask: ask && seats.includes(ask.by) ? ask : null,
     log: s.log.filter((entry) => entry.n > after).map(({ only, ...entry }): SeenEntry => {
-      if (only === undefined || seats.includes(only)) return entry;
+      if (mayKnow(only, seats)) return entry;
       const { ids, ...rest } = entry;
       return { ...rest, count: ids?.length };
     }),
