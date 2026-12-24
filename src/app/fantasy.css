@@ -36,6 +36,11 @@ html[data-theme="fantasy"] {
     border-color: transparent; border-radius: 3px; background-image: url("./fantasy/slate.webp"); background-size: 256px;
     border-image: url("./fantasy/frame.webp") 132 / 40px / 12px round; box-shadow: 0 10px 28px rgb(0 0 0 / 0.7), inset 0 0 40px rgb(0 0 0 / 0.7);
   }
+  /* What scrolls is cut off at the inside of the border. So there the border is as wide as the rail, and the padding that much smaller. */
+  :is(.panel, dialog, .rounded-xl.border).overflow-y-auto {
+    border-width: 8px;
+    &.p-2 { padding: 1px; } &.p-2\.5 { padding: 3px; } &.p-3 { padding: 5px; } &.p-4 { padding: 9px; }
+  }
   /* A crest stands on top, except where it would be cut off or would crowd something small. */
   .panel:is(.p-3, .p-4, .p-5, .divide-y):not([class*="overflow"], [class*="absolute"], [class*="fixed"], [class*="sticky"], label) {
     position: relative;
