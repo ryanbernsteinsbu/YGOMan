@@ -401,3 +401,29 @@ test("looking at the table leaves no trace in the engine, so a duel played again
     expect(memory().equals(before)).toBe(false); // or the test would prove nothing
   });
 });
+
+test("two Double Spells in a Graveyard don't ask each other forever if they can be used", async () => {
+  const d = await duel(["Double Spell", "Monster Reborn", "Monster Reborn"], ["Graceful Charity", "Double Spell", "Double Spell"], { classic: true });
+  await d.end();
+  await d.act(1, "Activate", "Graceful Charity"); await d.settle();
+  await d.pick(1, "Double Spell", "Double Spell"); await d.settle();
+  expect([...d.at(1, "grave")].sort()).toEqual(["Double Spell", "Double Spell", "Graceful Charity"]);
+  await d.end();
+  await d.act(0, "Activate", "Double Spell");
+  await d.pick(0, "Monster Reborn"); // the other one stays, to pay for a copied Double Spell
+  expect(d.s.ask!.picks.map((p) => nameOf(p.id)).sort()).toEqual(["Double Spell", "Double Spell", "Graceful Charity"]);
+  await d.pick(0, "Graceful Charity"); await d.settle();
+  expect(d.what).toMatch(/^0 cards ".*discard/i);
+});
+
+test("Firebird (GOAT) grows when a face-up Winged Beast of its side is destroyed by battle", async () => {
+  const d = await duel(["Kurama", "Firebird (GOAT)"], ["Gemini Elf"], { classic: true });
+  await d.act(0, "Normal Summon", "Kurama"); await d.end();
+  await d.act(1, "Normal Summon", "Gemini Elf"); await d.end();
+  await d.act(0, "Normal Summon", "Firebird (GOAT)"); await d.end();
+  await d.toBattle();
+  await d.act(1, "Attack", "Gemini Elf"); // the first target: Kurama
+  await d.settle();
+  expect(d.at(0, "grave")).toContain("Kurama");
+  expect(d.s.zones["0:m2"][0].stats?.[0]).toBe(1500);
+});

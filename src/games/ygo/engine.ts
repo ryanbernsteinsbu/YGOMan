@@ -1,7 +1,7 @@
 import createCore, { OcgCoreInternal, OcgDuelMode, OcgLocation as L, type OcgMessage, OcgMessageType as M, OcgProcessResult, type OcgResponse } from "ocgcore-wasm";
 import { UserError } from "@/core/errors";
 import type { RuledGame, RuleLibrary } from "../types";
-import { FASTER } from "./faster";
+import { ADDITIONS, FIXES } from "./additions";
 import type { RuleCard, Strings } from "./rules";
 
 // Runs Project Ignis's duel engine. It is asked one thing at a time: here is an answer, what happens until the next question?
@@ -94,7 +94,7 @@ export class Engine {
       handle = core.createDuel({
         flags: game.classic ? OcgDuelMode.MODE_MR1 : OcgDuelMode.MODE_MR5, seed: seedOf(game.seed), team1: team, team2: team,
         cardReader: (code) => { const card = rules.card(code); return card && { ...card, race: BigInt(card.race) }; },
-        scriptReader: (name) => base[name] ?? rules.file(name),
+        scriptReader: (name) => { const body = base[name] ?? rules.file(name); return name in FIXES && body ? body.replace(...FIXES[name]) : body; },
         errorHandler: (_, text) => { rules.errors.push(text); },
       });
     } finally {
@@ -102,7 +102,7 @@ export class Engine {
     }
     if (!handle) throw new Error("The duel engine didn't start.");
     for (const name of ["constant.lua", "utility.lua"]) core.loadScript(handle, name, base[name] ?? "");
-    core.loadScript(handle, "faster.lua", FASTER);
+    core.loadScript(handle, "additions.lua", ADDITIONS);
     const engine = new Engine(core, handle, rules);
     // The engine's first player is whoever begins, and the last card added is the top one.
     for (const team of [0, 1] as const) {
@@ -188,6 +188,8 @@ export async function withEngine<T>(game: RuledGame, library: RuleLibrary, act: 
       if (running.size > MAX_RUNNING) running.delete(running.keys().next().value!);
       return result;
     } catch (error) {
+      // Endless loops between card scripts end like this. The duel is as it was before, so something else can be done.
+      if (error instanceof WebAssembly.RuntimeError) { console.error("The duel engine crashed:", error); throw new UserError("The duel engine can't handle that move. Nothing has changed, so please choose something else."); }
       // A refused choice leaves the engine at the same question.
       if (error instanceof UserError && engine) running.set(game.seed, engine);
       if (!(error instanceof Missing) || tries > 50) throw error;

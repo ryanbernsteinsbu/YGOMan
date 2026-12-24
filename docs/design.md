@@ -134,14 +134,15 @@ Notes:
 - The game knows the rules and card effects, and only offers what is allowed. The engine is EDOPro's (`ocgcore-wasm`), and the card scripts, values and texts are Project Ignis's. Their rulings are the standard: where a script differs from an official ruling, the duel follows the script.
 - **A duel is a seed plus the answers so far** (`duel.ruled`). The engine keeps nothing else, so any server can pick up a duel by playing it again (`withEngine` in `src/games/ygo/engine.ts`). The last few running duels stay in memory, so that is rarely needed.
 - For that to work, the same answers must always lead to the same duel. Two things would break it: the clock, which stands still while the engine starts, and reading the table, which runs card scripts. So the engine's memory is put back after each look (`look`).
-- Project Ignis's scripts are used as they are, with one addition loaded after them (`faster.ts`). They try Synchro Materials in every order, which took half a minute with nine monsters to choose from. The addition skips sets that already failed, and changes no result.
+- Project Ignis's scripts are used as they are, plus our own `additions.ts`. It corrects mistakes in single scripts (`FIXES`), and adds two things after they are loaded: Synchro Materials that already failed aren't tried again in another order (that took half a minute with nine monsters), and cards that copy each other's effect don't ask each other forever.
+- If the engine still crashes, the move is refused and the duel stays as it was.
 - `src/games/ygo/referee.ts` turns what the engine says into the same table, log and effects the manual duel has, and its questions into an `Ask`. The core knows no game: it only passes answers to the module's `referee`. In tests, the table is compared with the engine's after every step.
 - One question at a time (`table.ask`). Only the player who is asked gets it, and it names no card that player can't see. Everyone else only learns who is being waited for. An answer carries the question's number, so a double click or an old page can't answer the next one.
 - What lies on the table is chosen on the table: cards with a bright edge, and zones. Everything else opens a window (`asking.tsx`).
 - "Ask me to respond" has three settings. "When it matters" skips the moments where nothing just happened, "Always" asks whenever something could be activated, and "Only for my own triggers" skips every response to the other player. When something has to be activated, the question always comes.
 - Modern duels follow today's rules. Edison and GOAT follow Master Rule 1, with the old card versions the app has for those formats. Cards that worked differently but have no old version follow today's text, and their player reads that in the log when the game starts.
 - `npm run import` and `npm run update` fetch the scripts and store them in `rule_file`. Only changed files are saved, under a new release number, and a running duel keeps the release it began with. A card without a script can't be used in an automatic duel yet, and the message names it.
-- Not built: a computer opponent, and correcting scripts by hand.
+- Not built: a computer opponent.
 - The engine and the scripts are AGPL-3.0, so everyone who uses the site must be able to get the app's source. The link is on the duel page.
 
 ## Realize

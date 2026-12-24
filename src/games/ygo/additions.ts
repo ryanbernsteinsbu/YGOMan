@@ -1,10 +1,24 @@
 /**
- * Loaded after Project Ignis's own scripts. To find Synchro Materials those try every order of the same cards, which takes
- * half a minute with 9 monsters to choose from. Only which cards are tried matters, so a set that failed isn't tried again.
- * The exception is material from the hand: some old cards count how many were picked before it. Nothing is skipped after
- * such a card, unless it uses the shared function, which doesn't.
+ * Mistakes in single card scripts: file, wrong text, right text. Once Project Ignis corrects one, the text isn't found and
+ * nothing is changed.
  */
-export const FASTER = `
+export const FIXES: Record<string, [string, string]> = {
+  // Firebird (GOAT) forgot whose monster it asks about, so its effect after a battle always failed.
+  "c504700151.lua": ["s.cfilter2(Duel.GetAttacker()) or s.cfilter2(Duel.GetAttackTarget())", "s.cfilter2(Duel.GetAttacker(),tp) or s.cfilter2(Duel.GetAttackTarget(),tp)"],
+};
+
+/**
+ * Loaded after Project Ignis's own scripts, which stay as they are.
+ *
+ * 1. To find Synchro Materials those try every order of the same cards, which takes half a minute with 9 monsters to choose
+ * from. Only which cards are tried matters, so a set that failed isn't tried again. The exception is material from the hand:
+ * some old cards count how many were picked before it. Nothing is skipped after such a card, unless it uses the shared
+ * function, which doesn't.
+ *
+ * 2. Cards that use another card's effect ask if that one could be activated. Two Double Spells in a Graveyard ask each other
+ * forever, and the engine crashes. A card that is already being asked about doesn't count.
+ */
+export const ADDITIONS = `
 -- Tatsunecro, Tatsunoko, T.G. Cyber Magician and Mecha Phantom Beast Blue Impala have their own version that doesn't count either.
 local anyorder = {[3096468] = true, [55863245] = true, [64910482] = true, [67489919] = true}
 local failed, bits, count
@@ -56,5 +70,16 @@ if Synchro then
 		anyorder[id] = true
 		return create(card, id, ...)
 	end
+end
+
+local asking = {}
+local check = Card.CheckActivateEffect
+Card.CheckActivateEffect = function(card, ...)
+	if asking[card] then return nil end
+	asking[card] = true
+	local result = table.pack(pcall(check, card, ...))
+	asking[card] = nil
+	if not result[1] then error(result[2], 0) end
+	return table.unpack(result, 2, result.n)
 end
 `;
