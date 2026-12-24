@@ -10,7 +10,7 @@ import type { DuelAction, DuelUpdate, RoomView } from "@/core/duels";
 /** How soon to ask again, by how long nothing has changed. After the last one only once someone uses the page again. */
 const PACE = [[20_000, 1000], [60_000, 2000], [180_000, 3000], [30 * 60_000, 5000]] as const;
 const LAST_PACE_MS = 5000;
-const WAITS_FOR_ME_MS = 10_000;
+const WAITS_FOR_ME_MS = 5_000;
 const MAX_HAVE = 300; // keeps the address short; cards left out are only sent again
 
 /** The duel as the server last sent it, with every line of the log so far. */
