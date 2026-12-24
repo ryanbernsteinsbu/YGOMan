@@ -371,9 +371,8 @@ class Play {
   private attribute = (bit: bigint) => this.rules.strings.system[1010 + bit.toString(2).length - 1] ?? "?";
 
   /** Takes over what the engine knows better: the order of the piles, positions, stats and counters. */
-  sync(engine: Engine, check = false) {
+  sync({ life, cards: placed }: Engine["table"], check = false) {
     const { s } = this;
-    const life = engine.lifePoints;
     for (const team of [0, 1] as const) {
       if (check && s.life[this.seat(team)] !== life[team]) throw new Error(`Life of ${this.seat(team)} is ${s.life[this.seat(team)]}, should be ${life[team]}`);
       s.life[this.seat(team)] = life[team];
@@ -382,7 +381,7 @@ class Play {
       const seat = this.seat(controller);
       for (const [location, pile] of PILES) {
         const key = keyOf(seat, pile);
-        const cards = engine.cardsAt(controller, location, Q.CODE | Q.POSITION).flatMap((c) => c ?? []);
+        const cards = placed[controller].get(location)!.flatMap((c) => c ?? []);
         if (pile !== "hand") cards.reverse();
         const old = s.zones[key];
         const right = cards.length === old.length && (pile === "deck" || cards.every((c, i) => this.idOf(c.code!) === old[i].id));
@@ -400,7 +399,7 @@ class Play {
         }
       }
       for (const location of [L.MZONE, L.SZONE]) {
-        engine.cardsAt(controller, location, Q.CODE | Q.POSITION | Q.ATTACK | Q.DEFENSE | Q.COUNTERS | Q.OVERLAY_CARD).forEach((c, sequence) => {
+        placed[controller].get(location)!.forEach((c, sequence) => {
           const key = this.key({ controller, location, sequence });
           const card = s.zones[key]?.[0];
           if (!c?.code) {
@@ -656,7 +655,7 @@ export const referee: Referee = {
         ({ wanted } = play);
         const answers: string[] = [];
         play.settle();
-        if (answer) play.chain = engine.look(() => engine.chain).map((link) => ({ by: play.seat(link.triggering_controller), id: play.idOf(link.code) }));
+        if (answer) play.chain = engine.table.chain.map((link) => ({ by: play.seat(link.triggering_controller), id: play.idOf(link.code) }));
         let messages = answer ? [] : started;
         let given: { picks: number[]; name?: number } | null = null;
         if (answer) {
@@ -681,7 +680,7 @@ export const referee: Referee = {
           }
           const next = engine.question;
           for (const m of messages) if (m !== next) play.read(m);
-          engine.look(() => play.sync(engine, process.env.NODE_ENV === "test"));
+          play.sync(engine.table, process.env.NODE_ENV === "test");
           const over = isOver(play.s);
           if (!next || over) {
             if (!over) { play.s.draw = true; play.log(0, "and @1 play a draw"); }

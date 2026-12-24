@@ -1,4 +1,4 @@
-import createCore, { OcgCoreInternal, OcgDuelMode, OcgLocation as L, type OcgMessage, OcgMessageType as M, OcgProcessResult, type OcgResponse } from "ocgcore-wasm";
+import createCore, { OcgDuelMode, OcgLocation as L, type OcgMessage, OcgMessageType as M, OcgProcessResult, OcgQueryFlags as Q, type OcgResponse } from "ocgcore-wasm";
 import { UserError } from "@/core/errors";
 import type { RuledGame, RuleLibrary } from "../types";
 import { ADDITIONS, FIXES } from "./additions";
@@ -72,13 +72,17 @@ export class Rules {
 /** The numbers of a random seed, which decide every coin, die and shuffle in the duel. */
 const seedOf = (text: string) => text.split("-").map((part) => BigInt(`0x${part}`)) as [bigint, bigint, bigint, bigint];
 
-/** Where `look` keeps the memory. One for all engines, because making room for 16 MB each time takes longer than copying it. */
-let kept = new Uint8Array(0);
+const PILES = [L.DECK, L.HAND, L.GRAVE, L.REMOVED, L.EXTRA] as const;
+const FIELD = [L.MZONE, L.SZONE] as const;
 
 export class Engine {
   /** What the engine wants to know, or null once the duel is over. */
   question: OcgMessage | null = null;
   answers: string[] = [];
+  /** How the engine sees the table right now. */
+  table!: ReturnType<Engine["look"]>;
+  /** It got an answer it didn't take, which isn't among the answers, so it may not be exactly like a duel played again. */
+  spoiled = false;
   private constructor(private core: Core, private handle: NonNullable<ReturnType<Core["createDuel"]>>, readonly rules: Rules) {}
 
   static async start(game: RuledGame, rules: Rules): Promise<{ engine: Engine; messages: OcgMessage[] }> {
@@ -122,9 +126,13 @@ export class Engine {
       const status = this.core.duelProcess(this.handle);
       messages.push(...this.core.duelGetMessage(this.handle));
       if (this.rules.incomplete) throw new Missing();
-      if (messages.at(-1)?.type === M.RETRY) throw new BadAnswer();
-      if (status === OcgProcessResult.END || messages.some((m) => m.type === M.WIN)) { this.question = null; return messages; }
-      if (status === OcgProcessResult.WAITING) { this.question = messages.at(-1) ?? null; return messages; }
+      if (messages.at(-1)?.type === M.RETRY) { this.spoiled = true; throw new BadAnswer(); }
+      const over = status === OcgProcessResult.END || messages.some((m) => m.type === M.WIN);
+      if (!over && status !== OcgProcessResult.WAITING) continue;
+      this.question = over ? null : messages.at(-1) ?? null;
+      this.table = this.look();
+      if (this.rules.incomplete) throw new Missing();
+      return messages;
     }
   }
 
@@ -136,21 +144,23 @@ export class Engine {
   }
 
   /**
-   * Asks the engine about the table. Reading ATK runs card scripts, and even that changes the order in which scripts later go
-   * through lists. A duel played again from its answers never looks, so the engine's memory is put back as it was.
+   * Reads the whole table. Reading ATK runs card scripts, and even that changes the order in which scripts later go through
+   * lists. So this is done once after every answer and always in the same way, also when a duel is played again.
    */
-  look<T>(read: () => T): T {
-    const core = this.core[OcgCoreInternal].module as unknown as { HEAPU8: Uint8Array };
-    if (kept.length !== core.HEAPU8.length) kept = new Uint8Array(core.HEAPU8.length);
-    kept.set(core.HEAPU8);
-    try { return read(); } finally { core.HEAPU8.set(kept); }
-  }
-  /** The engine goes below zero, which arrives here as a huge number. */
-  get lifePoints() { return this.core.duelQueryField(this.handle).players.map((p) => Math.max(0, (p as unknown as { lp: number }).lp | 0)); }
-  /** The effects that wait to resolve, first one first. */
-  get chain() { return this.core.duelQueryField(this.handle).chain; }
-  cardsAt(controller: 0 | 1, location: number, flags: number) {
-    return this.core.duelQueryLocation(this.handle, { flags: flags as never, controller, location: location as never });
+  private look() {
+    const cardsAt = (controller: 0 | 1, location: number, flags: number) => this.core.duelQueryLocation(this.handle, { flags: flags as never, controller, location: location as never });
+    const { players, chain } = this.core.duelQueryField(this.handle);
+    return {
+      /** The engine goes below zero, which arrives here as a huge number. */
+      life: players.map((p) => Math.max(0, (p as unknown as { lp: number }).lp | 0)),
+      /** The effects that wait to resolve, first one first. */
+      chain,
+      /** By player and place. */
+      cards: ([0, 1] as const).map((controller) => new Map<number, ReturnType<typeof cardsAt>>([
+        ...PILES.map((at) => [at, cardsAt(controller, at, Q.CODE | Q.POSITION)] as const),
+        ...FIELD.map((at) => [at, cardsAt(controller, at, Q.CODE | Q.POSITION | Q.ATTACK | Q.DEFENSE | Q.COUNTERS | Q.OVERLAY_CARD)] as const),
+      ])),
+    };
   }
 }
 
@@ -191,7 +201,7 @@ export async function withEngine<T>(game: RuledGame, library: RuleLibrary, act: 
       // Endless loops between card scripts end like this. The duel is as it was before, so something else can be done.
       if (error instanceof WebAssembly.RuntimeError) { console.error("The duel engine crashed:", error); throw new UserError("The duel engine can't handle that move. Nothing has changed, so please choose something else."); }
       // A refused choice leaves the engine at the same question.
-      if (error instanceof UserError && engine) running.set(game.seed, engine);
+      if (error instanceof UserError && engine && !engine.spoiled) running.set(game.seed, engine);
       if (!(error instanceof Missing) || tries > 50) throw error;
       engine = undefined;
       rules.errors.length = 0;

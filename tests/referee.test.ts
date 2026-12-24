@@ -39,7 +39,7 @@ async function duel(mine: string[], theirs: string[], { classic = false, extra =
     decks: [{ main: list(0, "main"), extra: list(0, "extra") }, { main: list(1, "main"), extra: list(1, "extra") }], answers: [],
   };
   const d = {
-    s, log: [] as string[],
+    s, game, log: [] as string[],
     async go(picks: number[] | null) {
       const { states, answers } = await referee.play(game, d.s, picks && { n: d.s.ask!.n, picks }, ["on", "on"], library);
       const before = d.s.logged;
@@ -388,18 +388,14 @@ test("texts of cards with a low number are found, and other numbers don't ask fo
   expect([rules.text(89_631_139n), rules.incomplete]).toEqual(["", false]); // a card, not a text
 });
 
-test("looking at the table leaves no trace in the engine, so a duel played again goes the same way", async () => {
-  const list = Array<string>(40).fill(String(idOf(FILLER)));
-  const game: RuledGame = { seed: Array(4).fill("00000000000000aa").join("-"), release: 1, first: 0, classic: false, decks: [{ main: list, extra: [] }, { main: list, extra: [] }], answers: [] };
-  await withEngine(game, library, (engine) => {
-    const memory = () => Buffer.from((engine as unknown as { core: Record<symbol, { module: { HEAPU8: Uint8Array } }> }).core[OcgCoreInternal].module.HEAPU8);
-    const before = memory();
-    const seen = engine.look(() => engine.cardsAt(0, 2, 0x103).length);
-    expect(seen).toBe(5);
-    expect(memory().equals(before)).toBe(true);
-    engine.cardsAt(0, 2, 0x103);
-    expect(memory().equals(before)).toBe(false); // or the test would prove nothing
-  });
+test("a duel played again from its answers leaves the engine exactly as it was", async () => {
+  const d = await duel(["Gemini Elf", "Summoned Skull"], ["Gemini Elf"]);
+  await d.act(0, "Normal Summon", "Gemini Elf"); await d.end();
+  await d.act(1, "Normal Summon", "Gemini Elf"); await d.end();
+  const memory = (answers: string[]) => withEngine({ ...d.game, answers }, library, (engine) => Buffer.from((engine as unknown as { core: Record<symbol, { module: { HEAPU8: Uint8Array } }> }).core[OcgCoreInternal].module.HEAPU8));
+  const live = await memory(d.game.answers);
+  expect((await memory([])).equals(live)).toBe(false); // begins again
+  expect((await memory(d.game.answers)).equals(live)).toBe(true);
 });
 
 test("two Double Spells in a Graveyard don't ask each other forever if they can be used", async () => {
