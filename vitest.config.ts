@@ -3,5 +3,5 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: { alias: { "@": path.resolve("src") } },
-  test: { globalSetup: "tests/setup.ts", include: ["tests/**/*.test.ts"] },
+  test: { globalSetup: "tests/setup.ts", setupFiles: "tests/own-db.ts", include: ["tests/**/*.test.ts"] },
 });

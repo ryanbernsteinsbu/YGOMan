@@ -22,7 +22,8 @@ export default async function setup() {
   await pg.initialise();
   await pg.start();
   process.env.DATABASE_URL = `postgres://test:test@localhost:${port}/postgres`;
-  const client = postgres(process.env.DATABASE_URL, { onnotice: () => {} });
+  await pg.createDatabase("migrated"); // own-db.ts copies it for each test file
+  const client = postgres(process.env.DATABASE_URL.replace(/postgres$/, "migrated"), { onnotice: () => {} });
   await migrate(drizzle(client), { migrationsFolder: "drizzle" });
   await client.end();
   return async () => {
