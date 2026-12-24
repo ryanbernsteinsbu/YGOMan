@@ -378,3 +378,11 @@ test("cards known from earlier duels keep their rules when the memory of files i
   await rules.load(read, ["kept", "new"]);
   expect([rules.file("kept"), rules.file("new")]).toEqual(["body of kept", "body of new"]);
 });
+
+test("texts of cards with a low number are found, and other numbers don't ask for files", async () => {
+  const read: RuleLibrary = { ...library, read: async (names) => new Map(names.map((name) => [name, JSON.stringify({ strings: ["Discard", "Set"] })])) };
+  const rules = new Rules(98);
+  await rules.load(read, ["card:2511"]); // Labrynth Cooclock
+  expect(rules.text((2511n << 20n) | 1n)).toBe("Set");
+  expect([rules.text(89_631_139n), rules.incomplete]).toEqual(["", false]); // a card, not a text
+});

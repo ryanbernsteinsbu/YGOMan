@@ -62,9 +62,9 @@ export class Rules {
   text(number: bigint): string {
     const n = Number(number);
     if (n < 10_000) return this.strings.system[n] ?? "";
-    // Sometimes a card's own number comes instead of a text. Looking up what that would point to costs a replay for nothing.
+    // Sometimes a card's own number comes instead of a text, and would point to a "card" below 100. Those don't exist, and looking one up costs a replay.
     const card = Number(number >> 20n);
-    return card < 10_000 ? "" : this.card(card)?.strings[Number(number & 0xfffffn)] ?? "";
+    return card < 100 ? "" : this.card(card)?.strings[Number(number & 0xfffffn)] ?? "";
   }
 }
 
