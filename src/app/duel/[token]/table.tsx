@@ -162,6 +162,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
     const link = table.chain?.findLast((l) => l.id === looked.id);
     return link ? effectOf(link.id, link.text, link.at, link.nth) : null;
   })();
+  const reading = { cards, format: view.format, era, onLook: look };
   const askTitle = ask && (ask.by === me || !solo ? ask.text : `${view.players[ask.by]?.name ?? "Opponent"}: ${ask.text}`);
   /** The effect's name, if this very card has two to choose from or its text doesn't tell. */
   const noteOf = (i: number) => { const { uid, label } = ask!.picks[i]; return label !== "Activate" && (!effectAt(i) || ask!.picks.some((p, j) => j !== i && p.uid === uid)) ? label : undefined; };
@@ -498,7 +499,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
         {playback?.controls}
         {/* On small screens the panel with the players is out of sight. */}
         {ruled && !playback && <p className="min-h-6 text-center text-sm font-medium lg:hidden">{waitsFor !== null ? `Waiting for ${names[waitsFor]}…` : ask?.kind === "turn" ? "Your move" : ""}</p>}
-        {ask && onTable && ask.kind !== "turn" && <AskBar ask={ask} title={askTitle!} picked={picked} cards={cards} onLook={look} low={ask.picks.some((p) => p.zone === keyOf(them, "hand"))} onAnswer={(picks) => void answer(picks)} />}
+        {ask && onTable && ask.kind !== "turn" && <AskBar key={ask.n} {...reading} ask={ask} title={askTitle!} picked={picked} low={ask.picks.some((p) => p.zone === keyOf(them, "hand"))} onAnswer={(picks) => void answer(picks)} />}
         {picking && (
           // On large screens it lies over the hand, where nothing has to be chosen, so the board doesn't move.
           <div role="status" className="flex min-h-10 flex-wrap items-center justify-center gap-2 rounded-lg border border-accent bg-panel px-3 py-1 text-sm lg:absolute lg:bottom-2 lg:left-(--strip) lg:right-0 lg:z-30 lg:mx-auto lg:w-fit lg:shadow-2xl"><b>{picking.prompt}</b>
@@ -575,7 +576,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
           onOpen={(e, card) => { setLooked(card); if (window.innerWidth < 1024) popup(e.currentTarget.getBoundingClientRect(), card.name, read(card, true)); }}
         />
       )}
-      {ask && !onTable && <Asking key={ask.n} ask={ask} title={askTitle!} cards={cards} placeName={placeName} textOf={textOf} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} noteOf={noteOf} reads={reads} onLook={look} />}
+      {ask && !onTable && <Asking key={ask.n} {...reading} ask={ask} title={askTitle!} placeName={placeName} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} noteOf={noteOf} reads={reads} />}
       {table.shown && table.shown.n !== closedShow && !solo && !ruled && !picking && (
         <Shown
           key={table.shown.n}

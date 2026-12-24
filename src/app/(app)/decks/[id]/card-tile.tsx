@@ -18,12 +18,14 @@ export function RuleLabel({ card, format, className = "" }: { card: DeckCard; fo
 
 /**
  * The small window by the card the mouse is on. The mouse can move into it to scroll. Beside a list it opens to
- * the left, and in the deck it opens above or below, so moving along either never runs into it.
+ * the left, and in the deck it opens above or below, so moving along either never runs into it. `said` is for where
+ * nothing else tells a screen reader about the card.
  */
-export function HoverWindow({ hover, control, format, era, flags }: { hover: Hover; control: HoverControl; format: string | null; era?: string; flags: string[] }) {
+export function HoverWindow({ hover, control, format, era, flags, said = false }: { hover: Hover; control: HoverControl; format: string | null; era?: string | null; flags: string[]; said?: boolean }) {
   const { card, at } = hover;
-  const [width, gap, edge] = [340, 4, 8];
+  const [gap, edge] = [4, 8];
   const { innerWidth, innerHeight } = window;
+  const width = Math.min(340, innerWidth - 2 * edge);
   const roomLeft = at.left - width - gap >= edge;
   const beside = hover.beside && (roomLeft || at.width > 1.6 * width); // over the far end of a long row, away from its name
   const down = at.top + at.bottom < innerHeight; // towards the side with more room
@@ -31,12 +33,14 @@ export function HoverWindow({ hover, control, format, era, flags }: { hover: Hov
   const left = beside ? (roomLeft ? at.left - width - gap : at.right - width) : Math.max(edge, Math.min((at.left + at.right - width) / 2, innerWidth - width - edge));
   return (
     <div
-      aria-hidden
+      data-hover
+      role={said ? "status" : undefined}
+      aria-hidden={!said}
       tabIndex={-1}
-      className="fixed z-40 overflow-y-auto overscroll-contain rounded-xl border border-line bg-panel p-3 text-sm shadow-xl"
+      className="fixed z-[999] overflow-y-auto overscroll-contain rounded-xl border border-line bg-panel p-3 text-sm shadow-xl"
       style={{ left, width, [down ? "top" : "bottom"]: start, maxHeight: innerHeight - start - edge }}
       onPointerEnter={control.keep}
-      onPointerLeave={control.leave}
+      onPointerLeave={(e) => { if (e.pointerType === "mouse") control.leave(); }} // a finger leaves whenever it is lifted
       onPointerDown={(e) => e.stopPropagation()} // pressing elsewhere closes the window
     >
       <CardFacts card={card} format={format} era={era} />
