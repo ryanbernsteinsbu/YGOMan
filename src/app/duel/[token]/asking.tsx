@@ -42,7 +42,7 @@ export function Asking({ ask, title, cards, placeName, picked, onPick, onAnswer,
           <button className="btn min-h-8!" aria-expanded={!small} onClick={() => setSmall(!small)}>{small ? <Eye /> : <EyeOff />}{small ? "Show the choices" : "See the table"}</button>
         </div>
       </div>
-      {small ? null : ask.kind === "name" ? <div className="w-[min(32rem,90vw)] overflow-y-auto"><CardSearch autoFocus onPick={(hit) => onAnswer([], hit.cardId)} /></div>
+      {small ? null : ask.kind === "name" ? <div className="w-[min(32rem,90vw)] overflow-y-auto p-1"><CardSearch autoFocus onPick={(hit) => onAnswer([], hit.cardId)} /></div>
         : ask.kind === "options" ? (
           <div className="flex min-h-0 flex-wrap items-start gap-3 overflow-y-auto">
             {ask.picks[0]?.id ? <span className="w-24 shrink-0" onPointerEnter={() => onLook(ask.picks[0].id!)}><CardImage cardId={ask.picks[0].id} size="full" /></span> : null}

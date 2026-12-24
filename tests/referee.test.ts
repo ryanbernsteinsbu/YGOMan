@@ -4,7 +4,8 @@ import { expect, test } from "vitest";
 import { type AskPick, boardFor, type DuelState, duelView, keyOf, playDuel, type Seat, startDuel } from "@/core/duel-rules";
 import type { RuledGame, RuleLibrary } from "@/games/types";
 import { board } from "@/games/ygo/duel";
-import { Rules } from "@/games/ygo/engine";
+import { OcgCoreInternal } from "ocgcore-wasm";
+import { Rules, withEngine } from "@/games/ygo/engine";
 import { referee } from "@/games/ygo/referee";
 
 // Duels played out card by card, with results known from the official rulings. In tests the referee also compares its table with
@@ -385,4 +386,18 @@ test("texts of cards with a low number are found, and other numbers don't ask fo
   await rules.load(read, ["card:2511"]); // Labrynth Cooclock
   expect(rules.text((2511n << 20n) | 1n)).toBe("Set");
   expect([rules.text(89_631_139n), rules.incomplete]).toEqual(["", false]); // a card, not a text
+});
+
+test("looking at the table leaves no trace in the engine, so a duel played again goes the same way", async () => {
+  const list = Array<string>(40).fill(String(idOf(FILLER)));
+  const game: RuledGame = { seed: Array(4).fill("00000000000000aa").join("-"), release: 1, first: 0, classic: false, decks: [{ main: list, extra: [] }, { main: list, extra: [] }], answers: [] };
+  await withEngine(game, library, (engine) => {
+    const memory = () => Buffer.from((engine as unknown as { core: Record<symbol, { module: { HEAPU8: Uint8Array } }> }).core[OcgCoreInternal].module.HEAPU8);
+    const before = memory();
+    const seen = engine.look(() => engine.cardsAt(0, 2, 0x103).length);
+    expect(seen).toBe(5);
+    expect(memory().equals(before)).toBe(true);
+    engine.cardsAt(0, 2, 0x103);
+    expect(memory().equals(before)).toBe(false); // or the test would prove nothing
+  });
 });

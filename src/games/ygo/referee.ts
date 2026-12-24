@@ -656,7 +656,7 @@ export const referee: Referee = {
         ({ wanted } = play);
         const answers: string[] = [];
         play.settle();
-        if (answer) play.chain = engine.chain.map((link) => ({ by: play.seat(link.triggering_controller), id: play.idOf(link.code) }));
+        if (answer) play.chain = engine.look(() => engine.chain).map((link) => ({ by: play.seat(link.triggering_controller), id: play.idOf(link.code) }));
         let messages = answer ? [] : started;
         let given: { picks: number[]; name?: number } | null = null;
         if (answer) {
@@ -681,7 +681,7 @@ export const referee: Referee = {
           }
           const next = engine.question;
           for (const m of messages) if (m !== next) play.read(m);
-          play.sync(engine, process.env.NODE_ENV === "test");
+          engine.look(() => play.sync(engine, process.env.NODE_ENV === "test"));
           const over = isOver(play.s);
           if (!next || over) {
             if (!over) { play.s.draw = true; play.log(0, "and @1 play a draw"); }

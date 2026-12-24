@@ -1,6 +1,7 @@
-import createCore, { OcgDuelMode, OcgLocation as L, type OcgMessage, OcgMessageType as M, OcgProcessResult, type OcgResponse } from "ocgcore-wasm";
+import createCore, { OcgCoreInternal, OcgDuelMode, OcgLocation as L, type OcgMessage, OcgMessageType as M, OcgProcessResult, type OcgResponse } from "ocgcore-wasm";
 import { UserError } from "@/core/errors";
 import type { RuledGame, RuleLibrary } from "../types";
+import { FASTER } from "./faster";
 import type { RuleCard, Strings } from "./rules";
 
 // Runs Project Ignis's duel engine. It is asked one thing at a time: here is an answer, what happens until the next question?
@@ -98,6 +99,7 @@ export class Engine {
     }
     if (!handle) throw new Error("The duel engine didn't start.");
     for (const name of ["constant.lua", "utility.lua"]) core.loadScript(handle, name, base[name] ?? "");
+    core.loadScript(handle, "faster.lua", FASTER);
     const engine = new Engine(core, handle, rules);
     // The engine's first player is whoever begins, and the last card added is the top one.
     for (const team of [0, 1] as const) {
@@ -130,6 +132,15 @@ export class Engine {
     return messages;
   }
 
+  /**
+   * Asks the engine about the table. Reading ATK runs card scripts, and even that changes the order in which scripts later go
+   * through lists. A duel played again from its answers never looks, so the engine's memory is put back as it was.
+   */
+  look<T>(read: () => T): T {
+    const core = this.core[OcgCoreInternal].module as unknown as { HEAPU8: Uint8Array };
+    const before = core.HEAPU8.slice();
+    try { return read(); } finally { core.HEAPU8.set(before); }
+  }
   /** The engine goes below zero, which arrives here as a huge number. */
   get lifePoints() { return this.core.duelQueryField(this.handle).players.map((p) => Math.max(0, (p as unknown as { lp: number }).lp | 0)); }
   /** The effects that wait to resolve, first one first. */
