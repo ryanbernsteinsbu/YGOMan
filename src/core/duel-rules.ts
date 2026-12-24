@@ -101,7 +101,11 @@ export interface Ask {
   source?: number;
 }
 /** An activated effect that waits to resolve. The last one resolves first. */
-export interface ChainLink { by: Seat; id: number; at: string; text?: string }
+export interface ChainLink {
+  by: Seat; id: number; at: string; text?: string;
+  /** The cards it targets. Only their numbers on the table, so a set card stays a secret. */
+  on?: number[];
+}
 /** Which picks, in order, or the id of the named card. */
 export interface AskAnswer { n: number; picks: number[]; name?: number }
 /** When someone is asked if they want to respond: when it matters, whenever they could, or only if they must. */
@@ -561,7 +565,7 @@ export function duelView(s: DuelState, seats: Seat[], after: number) {
   }));
   const { start, life, turn, chooser, rolls, active, started, phase, alone, shown, thinking, winner, draw, ruled, ask, chain, quiet } = s;
   return {
-    zones, start, life, turn, chooser, rolls, active, phase, alone, shown: shown && mayKnow(shown.only, seats) ? { n: shown.n, by: shown.by, ids: shown.ids } : null, winner, draw, ruled, chain, quiet: seats.some((seat) => quiet?.[seat] === turn) || undefined, started: started ?? true, thinking: thinking ?? [false, false],
+    zones, start, life, turn, chooser, rolls, active, phase, alone, shown: shown && mayKnow(shown.only, seats) ? { n: shown.n, by: shown.by, ids: shown.ids } : null, winner, draw, ruled, chain: chain && isOver(s) ? [] : chain, quiet: seats.some((seat) => quiet?.[seat] === turn) || undefined, started: started ?? true, thinking: thinking ?? [false, false],
     looking: s.looking.map((look) => look && { some: look.uids !== null }),
     /** Others only learn who is being asked. */
     asked: ask?.by ?? null,

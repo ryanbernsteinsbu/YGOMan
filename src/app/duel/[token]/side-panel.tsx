@@ -9,8 +9,16 @@ import type { SeenEntry } from "@/core/duel-rules";
 export const Signal = ({ thinking, ok }: { thinking: boolean; ok: number | null }) => (thinking ? <Hourglass aria-label="Thinking" className="size-10 shrink-0 animate-pulse text-[#d08700]" />
   : ok !== null && <ThumbsUp key={ok} aria-label="OK" className="fx-ok h-10 shrink-0 text-[#1f9d4c]" />);
 
+/** Shows for a moment by how much life points changed. */
+export function LifeChange({ life }: { life: number }) {
+  const [last, setLast] = useState({ life, by: 0, n: 0 });
+  if (last.life !== life) setLast({ life, by: life - last.life, n: last.n + 1 });
+  return last.by !== 0 && <span key={last.n} aria-hidden className={`fx-fade pointer-events-none font-bold tabular-nums ${last.by < 0 ? "text-danger" : "text-[#1f9d4c]"}`}>{last.by < 0 ? "−" : "+"}{Math.abs(last.by)}</span>;
+}
+
 /** One player's name, life points and what they are signalling. */
-export function PlayerBox({ name, wins, online, life, lifeName, active, thinking, ok, canChange, onLife }: {
+export function PlayerBox({ name, wins, online, life, lifeName, active, thinking, ok, canChange, showChange, onLife }: {
+  showChange: boolean;
   name: string; wins: number; online: boolean; life: number; lifeName: string; active: boolean; thinking: boolean; ok: number | null; canChange: boolean; onLife: (by: number) => void;
 }) {
   const [amount, setAmount] = useState("");
@@ -22,6 +30,7 @@ export function PlayerBox({ name, wins, online, life, lifeName, active, thinking
     <section aria-label={name} className={`panel min-w-0 flex-1 p-2.5 ${active ? "border-accent" : ""}`}>
       <div className="flex min-h-10 items-center gap-2">
         <h2 className="min-w-0 truncate font-semibold">{name}<span className="text-xs font-normal text-muted">{wins > 0 && ` · ${wins} won`}{!online && " · Away"}</span></h2>
+        {showChange && <span className="ml-auto text-lg"><LifeChange life={life} /></span>}
         <p className="ml-auto shrink-0 text-2xl font-bold tabular-nums" aria-label={`${life} ${lifeName}`}>{life}<span className="ml-1 text-xs font-normal text-muted">{lifeName}</span></p>
       </div>
       {canChange && (

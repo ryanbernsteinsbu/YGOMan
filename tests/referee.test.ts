@@ -395,6 +395,20 @@ test("a question to respond says what it responds to, and a player can stop bein
   expect(seenBy({ by: 1, text: "draws %", ids: [5], only: 1 }, [0])).toEqual({ by: 1, text: "draws %", count: 1 });
 });
 
+test("the chain tells what an effect targets, and a set card stays a secret", async () => {
+  const d = await duel(["Mystical Space Typhoon"], ["Mirror Force", "Mirror Force", "Mystical Space Typhoon"]);
+  await d.end();
+  await d.act(1, "Set", "Mirror Force"); await d.settle();
+  await d.act(1, "Set", "Mystical Space Typhoon"); await d.settle();
+  await d.end();
+  await d.act(0, "Activate", "Mystical Space Typhoon");
+  if (d.s.ask?.by === 0 && d.s.ask.picks.length === 2) await d.go([d.s.ask.picks.findIndex((p) => d.s.zones[p.zone!][0].id === idOf("Mirror Force"))]);
+  await d.until(1, "Mystical Space Typhoon");
+  const target = Object.entries(d.s.zones).flatMap(([key, list]) => (/^1:s/.test(key) ? list : [])).find((c) => c.id === idOf("Mirror Force"))!;
+  expect(d.s.chain).toMatchObject([{ by: 0, on: [target.uid] }]);
+  expect(JSON.stringify(duelView(d.s, [0], 0).chain)).not.toContain(String(idOf("Mirror Force")));
+});
+
 test("cards known from earlier duels keep their rules when the memory of files is emptied", async () => {
   const read: RuleLibrary = { ...library, read: async (names) => new Map(names.map((name) => [name, `body of ${name}`])) };
   await new Rules(99).load(read, ["kept", ...Array.from({ length: 7000 }, (_, i) => `other ${i}`)]);

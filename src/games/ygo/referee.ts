@@ -21,6 +21,8 @@ const MAX_LOG = 300;
 const REASON = {
   destroy: 0x1, release: 0x2, material: 0x8, battle: 0x20, cost: 0x80, rule: 0x400, discard: 0x4000, draw: 0x2000000, summon: 0x10, spsummon: 0x800,
 };
+/** The engine's text for a single Trigger Effect that can be activated. */
+const TRIGGERS = 221n;
 const PHASES = new Map<number, number>([[P.DRAW, 0], [P.STANDBY, 1], [P.MAIN1, 2], [P.BATTLE_START, 3], [P.BATTLE_STEP, 3], [P.DAMAGE, 3], [P.DAMAGE_CAL, 3], [P.BATTLE, 3], [P.MAIN2, 4], [P.END, 5]]);
 const PILES = new Map<number, "deck" | "hand" | "grave" | "banished" | "extra">([[L.DECK, "deck"], [L.HAND, "hand"], [L.GRAVE, "grave"], [L.REMOVED, "banished"], [L.EXTRA, "extra"]]);
 const FACE_DOWN_SET = 201; // "No card or effect can be activated right now", used here only as a guard against empty texts
@@ -313,10 +315,12 @@ class Play {
       case M.CHAIN_DISABLED: { const link = this.chain[m.chain_size - 1]; if (link) this.log(link.by, "has % negated", { ids: [link.id] }); return; }
       case M.CHAIN_END: this.chain.length = 0; this.settle(); return;
       case M.BECOME_TARGET: {
-        const by = this.chain.at(-1)?.by ?? s.active;
+        const link = this.chain.at(-1);
+        const by = link?.by ?? s.active;
         for (const spot of m.cards) {
           const { ids, at, card } = seen(spot);
           if (!card) continue;
+          if (link) (link.on ??= []).push(card.uid);
           this.log(by, "targets %", { ids, ...(!card.up && { only: this.seat(spot.controller) }), effect: { do: "target", at, uids: [card.uid] } });
         }
         return;
@@ -470,6 +474,8 @@ class Play {
     const cards = (text: string, picks: AskPick[], min: number, max: number, none?: string): Omit<Ask, "n"> => ({ by, kind: "cards", text, picks, min, max, ...(none && { none }) });
     const options = (text: string, picks: AskPick[], count = 1): Omit<Ask, "n"> => ({ by, kind: "options", text, picks, min: count, max: count });
     const many = (min: number, max: number) => (max === 1 ? "a card" : min === max ? `${min} cards` : `${min || "up"} to ${max} cards`);
+    const { event } = this.s;
+    const moment = (when: NonNullable<Ask["when"]>) => ({ when, ...(!this.chain.length && event && { about: seenBy(event, [by]) }) });
     switch (q.type) {
       case M.SELECT_IDLECMD: return {
         by, kind: "turn", text: "Your move", min: 1, max: 1, picks: [
@@ -488,14 +494,15 @@ class Play {
       };
       case M.SELECT_CHAIN: {
         const when = q.forced ? "must" : triggersNow(q) ? "trigger" : "respond";
-        const { event } = this.s;
         return {
           ...cards({ must: "Choose the effect to activate", trigger: "Activate an effect that triggers now?", respond: this.chain.length ? "Chain a card or effect?" : "Activate a card or effect?" }[when],
             q.selects.map((c) => this.pick(c, { label: this.effectText(c.description, "Activate") })), 1, 1, q.forced ? undefined : "Don't activate"),
-          when, ...(!this.chain.length && event && { about: seenBy(event, [by]) }),
+          ...moment(when),
         };
       }
       case M.SELECT_EFFECTYN: {
+        // A single effect that triggers now. With several, the engine asks with SELECT_CHAIN.
+        if (q.description === TRIGGERS) return { ...cards(`Activate the effect of ${this.nameOf(q.code)}?`, [this.pick(q, { label: "Activate" })], 1, 1, "Don't activate"), ...moment("trigger") };
         const text = this.effectText(q.description, "").replace("%ls", this.nameOf(q.code)).replace("[%ls]", `the ${this.zoneName(this.key(q))}`);
         return { source: this.idOf(q.code), ...options(text || `Use the effect of ${this.nameOf(q.code)}?`, [{ label: "Yes", id: this.idOf(q.code), uid: this.cardAt(q)?.uid }, { label: "No" }]) };
       }
@@ -636,8 +643,8 @@ function withoutAsking(q: Question, ask: Omit<Ask, "n">, respond: Respond | "nob
   }
   if (respond === "nobody") {
     if (q.type === M.SELECT_IDLECMD || q.type === M.SELECT_BATTLECMD) return [ask.picks.length - 1]; // ends the turn, or the phase if it can't
-    if (q.type === M.SELECT_EFFECTYN || q.type === M.SELECT_YESNO) return [1];
     if (ask.none) return [];
+    if (q.type === M.SELECT_EFFECTYN || q.type === M.SELECT_YESNO) return [1];
     if (q.type === M.SELECT_SUM) return firstSum(q);
     if (q.type === M.SELECT_TRIBUTE) { const picks: number[] = []; for (let sum = 0; sum < q.min; picks.push(picks.length)) sum += q.selects[picks.length].release_param || 1; return picks; }
     return Array.from({ length: ask.min }, (_, i) => i);

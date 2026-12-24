@@ -1,7 +1,7 @@
 "use client";
 
 import { BellOff, Check, Eye, EyeOff, X, Zap } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CardImage } from "@/components/card-image";
 import { CardSearch } from "@/components/card-search";
 import type { Cards } from "@/core/deck-rules";
@@ -14,13 +14,27 @@ const count = (ask: Ask, picked: number) => (ask.max > 1 ? ` ${picked} of ${ask.
 
 /** What every question about cards needs to say. */
 interface Told { cards: Cards; names: [string, string]; onLook: (id: number | null) => void }
+/** Says what a card on the table is and where, without giving a set card away. */
+type NameOf = (uid: number) => string | null;
 
-const Buttons = ({ ask, picked, onAnswer }: { ask: Ask; picked: number[]; onAnswer: (picks: number[]) => void }) => (
-  <>
+/** Escape says no. Not in the first moment, so a second press for the last question doesn't answer this one. */
+const TOO_SOON_MS = 600;
+function Buttons({ ask, picked, onAnswer }: { ask: Ask; picked: number[]; onAnswer: (picks: number[]) => void }) {
+  const no = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const since = performance.now();
+    const press = (e: globalThis.KeyboardEvent) => {
+      const busy = e.repeat || performance.now() - since < TOO_SOON_MS || (e.target as Element).closest("input, select") || document.querySelector(":popover-open");
+      if (e.key === "Escape" && !busy) no.current?.click();
+    };
+    window.addEventListener("keydown", press, true); // before the browser closes a menu with the same key
+    return () => window.removeEventListener("keydown", press, true);
+  }, [ask.n]);
+  return <>
     {ask.max > 1 && <button className="btn-main min-h-9!" disabled={picked.length < ask.min} onClick={() => onAnswer(picked)}><Check />Confirm{count(ask, picked.length)}</button>}
-    {ask.none && <button className="btn min-h-9!" onClick={() => onAnswer([])}><X />{ask.none}</button>}
-  </>
-);
+    {ask.none && <button className="btn min-h-9!" onClick={() => onAnswer([])} ref={no} aria-keyshortcuts="Escape"><X />{ask.none}<kbd aria-hidden className="ml-1 rounded border border-line px-1 text-[0.65rem] text-muted pointer-coarse:hidden">Esc</kbd></button>}
+  </>;
+}
 
 /** The card a question is for. */
 const Source = ({ id, cards, onLook }: { id: number } & Pick<Told, "cards" | "onLook">) => (
@@ -44,7 +58,7 @@ export function AskBar({ ask, title, picked, low, cards, onLook, onAnswer }: { a
 }
 
 /** The effects that wait to resolve, in the order they were activated. */
-export function Chain({ chain, cards, names, onLook }: { chain: ChainLink[] } & Told) {
+export function Chain({ chain, nameOf, cards, names, onLook }: { chain: ChainLink[]; nameOf: NameOf } & Told) {
   return (
     <ol aria-label="Chain" className="grid gap-1">
       {chain.map((link, i) => (
@@ -52,7 +66,7 @@ export function Chain({ chain, cards, names, onLook }: { chain: ChainLink[] } & 
           <button type="button" className={`flex w-full cursor-pointer items-center gap-2 rounded-lg p-1 text-left text-sm hover:bg-accent/15 ${i === chain.length - 1 ? "bg-accent/15" : ""}`} onPointerEnter={() => onLook(link.id)} onFocus={() => onLook(link.id)} onClick={() => onLook(link.id)}>
             <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-(--on-accent)">{i + 1}</span>
             <span className="w-8 shrink-0"><CardImage cardId={link.id} /></span>
-            <span className="min-w-0"><b>{cards[link.id]?.name ?? "A card"}</b><span className="text-muted"> · {names[link.by]}</span>{link.text && <span className="line-clamp-2 text-xs text-muted">{link.text}</span>}</span>
+            <span className="min-w-0"><b>{cards[link.id]?.name ?? "A card"}</b><span className="text-muted"> · {names[link.by]}</span>{link.text && <span className="line-clamp-2 text-xs text-muted">{link.text}</span>}{link.on?.some(nameOf) && <span className="block text-xs"><b className="font-medium text-accent">Targets</b> {link.on.map(nameOf).filter(Boolean).join(", ")}</span>}</span>
           </button>
         </li>
       ))}
@@ -67,14 +81,14 @@ const WHEN = {
 };
 
 /** What to decide when it isn't on the table: effects, cards from anywhere, options, or the name of a card. */
-export function Asking({ ask, title, chain, placeName, textOf, picked, onPick, onAnswer, onPoint, onQuiet, who, cards, names, onLook }: {
+export function Asking({ ask, title, chain, nameOf, placeName, textOf, picked, onPick, onAnswer, onPoint, onQuiet, who, cards, names, onLook }: {
   /** Whose question it is, if one person plays both sides. */
   who: string | null;
   /** Points at a card, so it can be shown on the table which one it is. */
   onPoint: (uid: number | null) => void;
   /** Doesn't activate anything, and isn't asked again this turn. */
   onQuiet: () => void;
-  ask: Ask; title: string; chain: ChainLink[]; placeName: (key: string) => string; textOf: (id: number) => string | undefined; picked: number[]; onPick: (index: number) => void; onAnswer: (picks: number[], name?: number) => void;
+  ask: Ask; title: string; chain: ChainLink[]; nameOf: NameOf; placeName: (key: string) => string; textOf: (id: number) => string | undefined; picked: number[]; onPick: (index: number) => void; onAnswer: (picks: number[], name?: number) => void;
 } & Told) {
   const [small, setSmall] = useState(false);
   const [filter, setFilter] = useState("");
@@ -92,7 +106,7 @@ export function Asking({ ask, title, chain, placeName, textOf, picked, onPick, o
     <>
       <div className="rounded-lg border border-line p-2">
         <h3 className="mb-1 text-xs font-semibold text-muted">{!chain.length ? "What just happened" : ask.when === "respond" ? "In response to" : "The chain so far"}{chain.length > 1 && " (the last effect resolves first)"}</h3>
-        {chain.length ? <Chain chain={chain} cards={cards} names={names} onLook={onLook} />
+        {chain.length ? <Chain chain={chain} nameOf={nameOf} cards={cards} names={names} onLook={onLook} />
           : ask.about && <div className="flex items-center gap-2 text-sm">{ask.about.ids?.[0] ? <span className="w-8 shrink-0"><CardImage cardId={ask.about.ids[0]} /></span> : null}<Line entry={{ n: 0, ...ask.about }} names={names} cards={cards} onLook={onLook} /></div>}
       </div>
       <h3 className="text-sm font-semibold">{offer}</h3>
@@ -144,13 +158,13 @@ export function Asking({ ask, title, chain, placeName, textOf, picked, onPick, o
 
   return (
     <Floating kind="ask" label={title} className={`fx-window flex max-h-[85dvh] flex-col gap-2.5 rounded-xl border-2 border-accent bg-panel p-3 shadow-2xl ${ask.when && !small ? "w-[min(34rem,calc(100vw-1rem))]!" : "sm:max-w-3xl"}`}>
-      <header className="flex flex-wrap items-center gap-2">
+      <header className="flex flex-wrap items-center gap-2 max-sm:relative max-sm:pr-10">
         <Grip />
-        <h2 className="font-semibold">{who && ask.when ? `${who}: ${heading}` : heading}</h2>
+        <h2 className="font-semibold max-sm:max-w-[calc(100%-2.5rem)]">{who && ask.when ? `${who}: ${heading}` : heading}</h2>
         {!ask.when && ask.source !== undefined && <Source id={ask.source} cards={cards} onLook={onLook} />}
         {place && <span className="inline-block rounded bg-line px-1.5 text-xs first-letter:uppercase">{place}</span>}
         {ask.kind === "cards" && ask.picks.length > 12 && !small && <input aria-label="Find a card" placeholder="Find a card" className="filter max-w-48" value={filter} onChange={(e) => setFilter(e.target.value)} />}
-        <button className="chip ml-auto" aria-expanded={!small} onClick={() => setSmall(!small)}>{small ? <Eye /> : <EyeOff />}{small ? "Show the choices" : "See the table"}</button>
+        <button className="chip ml-auto max-sm:absolute max-sm:top-0 max-sm:right-0" aria-expanded={!small} title={small ? "Show the choices" : "See the table"} onClick={() => setSmall(!small)}>{small ? <Eye /> : <EyeOff />}<span className="max-sm:sr-only">{small ? "Show the choices" : "See the table"}</span></button>
       </header>
       {!small && body}
       {(several || ask.none) && <footer className="flex flex-wrap justify-end gap-2">{ask.when === "respond" && <button className="btn min-h-9! text-muted" title="You are asked again next turn. Effects of yours that trigger are always asked about." onClick={onQuiet}><BellOff />Not again this turn</button>}<Buttons ask={ask} picked={picked} onAnswer={onAnswer} /></footer>}

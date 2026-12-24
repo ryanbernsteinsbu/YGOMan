@@ -19,7 +19,7 @@ import type { Option } from "./duel-room";
 import { DiceRoll } from "./dice";
 import { Floating } from "./floating";
 import { Amount, type Group, type Item, Menu, Popup, StatsForm, TokenForm } from "./popup";
-import { Log, PlayerBox, Signal } from "./side-panel";
+import { LifeChange, Log, PlayerBox, Signal } from "./side-panel";
 import { Back, Declared, FieldCard, HandCard, placeOf, Riffle, SMALL, stack, Strike } from "./tiles";
 import type { Act, LiveDuel } from "./use-duel";
 import { useFlights } from "./use-flights";
@@ -136,6 +136,11 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const zonePick = (key: string) => (ask?.kind === "zones" ? ask.picks.findIndex((p) => p.zone === key) : -1);
   const turnPick = (fits: (p: AskPick) => boolean) => (ask?.kind === "turn" ? ask.picks.findIndex(fits) : -1);
   const placeName = (key: string) => { const { pile, seat } = readKey(key); const name = pile ? pileName(pile) : slotOf(key)?.name.replace(/ \d$/, "") ?? ""; return seat === null || seat === me ? name : `Opponent's ${name}`; };
+  /** What a card on the table is and where, for lists. */
+  const nameOf = (uid: number) => {
+    for (const [key, { cards: list }] of Object.entries(table.zones)) { const card = list.find((c) => c.uid === uid); if (card) return `${(card.id !== null && cards[card.id]?.name) || "a face-down card"} (${placeName(key)})`; }
+    return null;
+  };
   const askTitle = ask && (ask.by === me || !solo ? ask.text : `${view.players[ask.by]?.name ?? "Opponent"}: ${ask.text}`);
   /** In an automatic duel a click offers what the rules allow with a card, or lets it be read. */
   function clickRuled(at: DOMRect, card: SeenCard, key: string) {
@@ -402,7 +407,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const player = (seat: Seat) => (table.alone && seat !== first ? null : (
     <PlayerBox
       key={seat} name={names[seat]} wins={view.players[seat]?.wins ?? 0} online={solo || (view.players[seat]?.online ?? false)} life={table.life[seat]} lifeName={board.lifeName}
-      active={table.turn > 0 && table.active === seat} thinking={ruled ? table.asked === seat && !seats.includes(seat) : table.thinking[seat]} ok={okOf(seat)} canChange={ready && !ruled} onLife={(by) => void send({ do: "life", seat, by })}
+      active={table.turn > 0 && table.active === seat} thinking={ruled ? table.asked === seat && !seats.includes(seat) : table.thinking[seat]} ok={okOf(seat)} showChange={ruled} canChange={ready && !ruled} onLife={(by) => void send({ do: "life", seat, by })}
     />
   ));
   const deckKey = seats.map((seat) => (table.looking[seat] ? keyOf(seat, "deck") : null)).find(Boolean);
@@ -416,14 +421,14 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
 
   return (
     <main
-      ref={root} className={`${playback ? "[--bar:6rem] [--strip:0rem]" : "[--bar:2rem] [--strip:3rem]"} relative grid gap-2 p-2 [--h:calc(var(--w)*1.35)] [--w:calc((100vw-1rem)/7)] [--cw:calc(min(var(--h),var(--w)*1.45)*0.645)] lg:h-dvh lg:grid-cols-[15rem_minmax(0,1fr)_19rem] lg:overflow-hidden lg:[--h:var(--w)] lg:[--w:min(calc((100dvh-var(--bar))/6.8),calc((100vw-37rem-var(--strip))/7))]`}
+      ref={root} className={`${ruled ? "max-lg:overflow-x-clip " : ""}${playback ? "[--bar:6rem] [--strip:0rem]" : "[--bar:2rem] [--strip:3rem]"} relative grid gap-2 p-2 [--h:calc(var(--w)*1.35)] [--w:calc((100vw-1rem)/7)] [--cw:calc(min(var(--h),var(--w)*1.45)*0.645)] lg:h-dvh lg:grid-cols-[15rem_minmax(0,1fr)_19rem] lg:overflow-hidden lg:[--h:var(--w)] lg:[--w:min(calc((100dvh-var(--bar))/6.8),calc((100vw-37rem-var(--strip))/7))]`}
     >
       <h1 className="sr-only">Duel</h1>
       <div ref={layer} aria-hidden className="pointer-events-none absolute inset-0 z-20" />
       <aside className="flex min-h-0 flex-col gap-2 max-lg:order-1" aria-label="Card">
         <div className="flex items-center justify-between">
           {guest ? <span className="font-semibold">{playback ? "Replay" : "Watching"}</span> : <Link className="btn min-h-9!" href={playback ? "/duel?tab=history" : "/duel"}><ArrowLeft />{playback ? "History" : "Duels"}</Link>}
-          <p className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 text-sm tabular-nums wrap-anywhere lg:hidden">{!table.alone && <><Signal thinking={table.thinking[them]} ok={okOf(them)} />{names[them]} <b>{table.life[them]}</b> · </>}<Signal thinking={table.thinking[me]} ok={okOf(me)} />{names[me]} <b>{table.life[me]}</b></p>
+          <p className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 text-sm tabular-nums wrap-anywhere lg:hidden">{!table.alone && <><Signal thinking={table.thinking[them]} ok={okOf(them)} />{names[them]} <b>{table.life[them]}</b>{ruled && <LifeChange life={table.life[them]} />} · </>}<Signal thinking={table.thinking[me]} ok={okOf(me)} />{names[me]} <b>{table.life[me]}</b>{ruled && <LifeChange life={table.life[me]} />}</p>
           <span className="flex gap-1"><button className="btn px-2.5!" title={muted ? "Turn sounds on" : "Turn sounds off"} aria-label="Sounds" aria-pressed={!muted} onClick={() => setMuted(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button><ThemeButton /></span></div>
         <div className="panel min-h-0 flex-1 overflow-y-auto p-2.5 text-sm max-lg:hidden">
           {looked ? <><CardImage cardId={looked.id} size="full" className="mx-auto mb-2 w-full max-w-52" />{relatedButton(looked)}<CardFacts card={looked} format={view.format} era={era} /></> : <p className="text-muted">Point at a card to read it.{plays && (ruled ? " Cards with a bright edge can be used now." : " Click it to play or move it, or drag it where it should go.")}</p>}
@@ -482,7 +487,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
         <p role="status" className="text-sm text-danger empty:hidden">{status}</p>
         {player(them)}
         {player(me)}
-        {(table.chain?.length ?? 0) > 0 && <section aria-label="Chain" className="panel max-h-48 shrink-0 overflow-y-auto p-2"><h2 className="mb-1 text-xs font-semibold text-muted">Chain. The last effect resolves first</h2><Chain chain={table.chain!} cards={cards} names={names} onLook={look} /></section>}
+        {(table.chain?.length ?? 0) > 0 && <section aria-label="Chain" className="panel max-h-48 shrink-0 overflow-y-auto p-2"><h2 className="mb-1 text-xs font-semibold text-muted">Chain. The last effect resolves first</h2><Chain chain={table.chain!} nameOf={nameOf} cards={cards} names={names} onLook={look} /></section>}
         {ruled && ready && (
           <label className="flex items-center justify-between gap-2 text-sm">Ask me to respond
             <select className="field min-h-9! py-0!" value={view.respond} onChange={(e) => act({ type: "respond", respond: e.target.value as (typeof RESPOND)[number] })}>{RESPOND.map((r) => <option key={r} value={r}>{RESPOND_NAMES[r]}</option>)}</select>
@@ -536,7 +541,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
           onOpen={(e, card) => { setLooked(card); if (window.innerWidth < 1024) popup(e.currentTarget.getBoundingClientRect(), card.name, read(card, true)); }}
         />
       )}
-      {ask && !onTable && <Asking key={ask.n} ask={ask} title={askTitle!} cards={cards} names={names} chain={table.chain ?? []} placeName={placeName} textOf={(id) => (era !== null && cards[id]?.formats[era]?.text) || cards[id]?.text} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} who={solo && !table.alone ? names[ask.by] : null} onLook={look} />}
+      {ask && !onTable && <Asking key={ask.n} ask={ask} title={askTitle!} cards={cards} names={names} chain={table.chain ?? []} nameOf={nameOf} placeName={placeName} textOf={(id) => (era !== null && cards[id]?.formats[era]?.text) || cards[id]?.text} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} who={solo && !table.alone ? names[ask.by] : null} onLook={look} />}
       {table.shown && table.shown.n !== closedShow && (!solo || ruled) && !picking && (
         <Shown
           key={table.shown.n} floating={ruled}
