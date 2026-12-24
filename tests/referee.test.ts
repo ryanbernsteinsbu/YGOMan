@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { expect, test } from "vitest";
-import { type AskPick, boardFor, type DuelState, duelView, keyOf, playDuel, type Seat, startDuel } from "@/core/duel-rules";
+import { type AskPick, boardFor, type DuelState, duelView, keyOf, playDuel, type Seat, seenBy, startDuel } from "@/core/duel-rules";
 import type { RuledGame, RuleLibrary } from "@/games/types";
 import { board } from "@/games/ygo/duel";
 import { OcgCoreInternal } from "ocgcore-wasm";
@@ -370,6 +370,29 @@ test("only the player who is asked sees the question, and nobody sees the other'
     expect(view).toMatchObject({ ask: null, asked: 0 });
     expect(JSON.stringify(view)).not.toContain(String(idOf("Mirror Force")));
   }
+});
+
+test("a question to respond says what it responds to, and a player can stop being asked for the rest of a turn", async () => {
+  const start = () => duel(["Ash Blossom & Joyous Spring"], ["Pot of Greed", "Pot of Greed", "Gemini Elf"]);
+  const d = await start();
+  await d.end();
+  await d.act(1, "Activate", "Pot of Greed"); await d.until(0, "Ash Blossom & Joyous Spring");
+  expect(d.s.ask).toMatchObject({ by: 0, when: "respond" });
+  expect(d.s.ask).not.toHaveProperty("about"); // the chain says it
+  expect(d.s.chain).toMatchObject([{ by: 1, id: idOf("Pot of Greed"), at: expect.stringMatching(/^1:s/) }]);
+  expect(duelView(d.s, [], 0).chain).toHaveLength(1); // everyone sees it
+  await d.pick(0, "Ash Blossom & Joyous Spring"); await d.settle();
+  expect(d.s.chain).toEqual([]);
+
+  const quiet = await start();
+  await quiet.end();
+  quiet.s.quiet = [2, 0];
+  await quiet.act(1, "Activate", "Pot of Greed");
+  expect(quiet.s.ask).toMatchObject({ by: 1, kind: "turn" }); // nobody was asked, and it resolved
+  expect([duelView(quiet.s, [0], 0).quiet, duelView(quiet.s, [1], 0).quiet]).toEqual([true, undefined]);
+
+  // What happened is told without cards this player may not know.
+  expect(seenBy({ by: 1, text: "draws %", ids: [5], only: 1 }, [0])).toEqual({ by: 1, text: "draws %", count: 1 });
 });
 
 test("cards known from earlier duels keep their rules when the memory of files is emptied", async () => {

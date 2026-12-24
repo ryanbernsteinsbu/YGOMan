@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowBigDown, ArrowBigUp, ArrowDownToLine, ArrowLeft, ArrowUpToLine, Ban, Clapperboard, Coins, Crosshair, Dices, Eye, EyeOff, Flag, FolderOpen, Gem, Gift, Hand, HeartCrack, Hourglass, Layers, Layers2, Library, Link2,
+  ArrowBigDown, ArrowBigUp, ArrowDownToLine, ArrowLeft, ArrowUpToLine, Ban, Bell, Clapperboard, Coins, Crosshair, Dices, Eye, EyeOff, Flag, FolderOpen, Gem, Gift, Hand, HeartCrack, Hourglass, Layers, Layers2, Library, Link2,
   type LucideIcon, Move, Play, RotateCcw, Shield, Shuffle, Skull, SlidersHorizontal, Sparkles, SquareArrowDown, SquarePlus, StepForward, Sword, Swords, ThumbsUp, Trash2, Volume2, VolumeX, X, Zap,
 } from "lucide-react";
 import { Link } from "@/components/link";
@@ -14,9 +14,10 @@ import { useStoredFlag } from "@/components/use-stored-flag";
 import type { DeckCard } from "@/core/deck-rules";
 import { type AskPick, type DuelMove, eraOf, isOver, keyOf, other, RESPOND, type Pile, readKey, type Seat, type SeenCard, slotKeys, type TableView } from "@/core/duel-rules";
 import type { DuelBoard, DuelPlay } from "@/games/types";
-import { AskBar, Asking } from "./asking";
+import { AskBar, Asking, Chain } from "./asking";
 import type { Option } from "./duel-room";
 import { DiceRoll } from "./dice";
+import { Floating } from "./floating";
 import { Amount, type Group, type Item, Menu, Popup, StatsForm, TokenForm } from "./popup";
 import { Log, PlayerBox, Signal } from "./side-panel";
 import { Back, Declared, FieldCard, HandCard, placeOf, Riffle, SMALL, stack, Strike } from "./tiles";
@@ -39,6 +40,10 @@ const DOUBLE_MS = 500;
 const PICK_ICONS: Record<string, LucideIcon> = { "Normal Summon": ArrowBigUp, "Special Summon": Sparkles, "Flip Summon": Eye, Set: ArrowBigDown, Attack: Swords };
 const RESPOND_NAMES = { auto: "When it matters", on: "Always", off: "Only for my own triggers" };
 
+type Box = { className: string; children: ReactNode };
+const FixedEnd = ({ className, children }: Box) => <div className={`absolute inset-0 z-20 m-auto h-fit w-fit ${className}`}>{children}</div>;
+const MovableEnd = ({ className, children }: Box) => <Floating kind="end" label="Game over" className={className}>{children}</Floating>;
+
 const EMPTY = { count: 0, cards: [] as SeenCard[] };
 
 /** What a replay puts on the table: who sits at the bottom, from which line on things are shown happening, and its buttons. */
@@ -59,6 +64,9 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const ruled = Boolean(table.ruled);
   /** What this player has to decide. While an answer is on its way, there is nothing to click. */
   const [answered, setAnswered] = useState(0);
+  /** The last line of the log when this player last decided something, and the card a question's list is pointed at. */
+  const [decidedAt, setDecidedAt] = useState(Infinity);
+  const [hot, setHot] = useState<number | null>(null);
   const ask = ruled && !over && table.ask && table.ask.n !== answered ? table.ask : null;
   const [choice, setChoice] = useState<{ n: number; picks: number[] }>({ n: 0, picks: [] });
   const picked = ask && choice.n === ask.n ? choice.picks : [];
@@ -78,7 +86,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   /** Lines up to this one have been seen, so they aren't shown again as if they were happening now. */
   const [seen, setSeen] = useState(newest);
   const since = playback?.since ?? seen;
-  useSounds(log, muted, since);
+  useSounds(log, muted, since, !ruled || solo || !plays || table.asked === null ? null : seats.includes(table.asked) ? "me" : "other");
   const era = eraOf(view.formats);
   const [root, layer] = [useRef<HTMLElement>(null), useRef<HTMLDivElement>(null)];
   useFlights(root, layer, table, me);
@@ -106,11 +114,12 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const move = (card: SeenCard, to: string, more: Partial<Send> = {}) => send({ do: "move", uids: [card.uid], to, ...more }, card.by);
 
   // --- What an automatic duel asks ---
-  async function answer(picks: number[], name?: number) {
+  async function answer(picks: number[], name?: number, quiet?: true) {
     if (!ask) return;
+    setDecidedAt(newest); setHot(null);
     setPop(null); setOpen(null);
     setAnswered(ask.n);
-    if (!(await act({ type: "answer", as: ask.by, n: ask.n, picks, ...(name && { name }) }))) setAnswered(0);
+    if (!(await act({ type: "answer", as: ask.by, n: ask.n, picks, ...(name && { name }), ...(quiet && { quiet }) }))) setAnswered(0);
   }
   function choose(index: number) {
     if (!ask) return;
@@ -120,8 +129,10 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const picksOf = (uid: number) => ask?.picks.flatMap((p, i) => (p.uid === uid ? [i] : [])) ?? [];
   const inSight = (p: AskPick) => { if (!p.zone || !p.uid) return false; const { pile, seat } = readKey(p.zone); return pile ? pile === "hand" && !(table.alone && seat !== first) : zone(p.zone).cards[0]?.uid === p.uid; };
   /** Moves, zones and cards in sight are chosen where they lie. Everything else gets a window. */
-  const onTable = ask !== null && (ask.kind === "turn" || ask.kind === "zones" || (ask.kind === "cards" && !ask.ordered && ask.picks.every(inSight) && (ask.max === 1 || !ask.picks.some((p) => p.label))));
-  const markOf = (uid: number) => { const own = onTable ? picksOf(uid) : []; return !own.length ? undefined : own.some((i) => picked.includes(i) || ask!.picks[i].chosen) ? "chosen" as const : "can" as const; };
+  const onTable = ask !== null && !ask.when && (ask.kind === "turn" || ask.kind === "zones" || (ask.kind === "cards" && !ask.ordered && ask.picks.every(inSight) && (ask.max === 1 || !ask.picks.some((p) => p.label))));
+  /** Effects are listed in a window, but their cards can be clicked too. */
+  const clickable = onTable || Boolean(ask?.when);
+  const markOf = (uid: number) => { const own = clickable ? picksOf(uid) : []; return !own.length ? undefined : uid === hot || own.some((i) => picked.includes(i) || ask!.picks[i].chosen) ? "chosen" as const : "can" as const; };
   const zonePick = (key: string) => (ask?.kind === "zones" ? ask.picks.findIndex((p) => p.zone === key) : -1);
   const turnPick = (fits: (p: AskPick) => boolean) => (ask?.kind === "turn" ? ask.picks.findIndex(fits) : -1);
   const placeName = (key: string) => { const { pile, seat } = readKey(key); const name = pile ? pileName(pile) : slotOf(key)?.name.replace(/ \d$/, "") ?? ""; return seat === null || seat === me ? name : `Opponent's ${name}`; };
@@ -129,12 +140,12 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   /** In an automatic duel a click offers what the rules allow with a card, or lets it be read. */
   function clickRuled(at: DOMRect, card: SeenCard, key: string) {
     const facts = cardOf(card);
-    const own = onTable ? picksOf(card.uid) : [];
+    const own = clickable ? picksOf(card.uid) : [];
     const labelled = own.some((i) => ask!.picks[i].label);
     if (own.length && !labelled) { choose(own.find((i) => !picked.includes(i)) ?? own[0]); return; }
     const materials = !readKey(key).pile && zone(key).cards.length > 1;
     const items: Item[] = [
-      ...own.map((i, n) => ({ label: ask!.picks[i].label!, icon: PICK_ICONS[ask!.picks[i].label!] ?? (ask!.picks[i].label!.startsWith("Change to") ? Shield : Zap), main: n === 0, run: () => choose(i) })),
+      ...own.toSorted((a, b) => Number(ask!.picks[a].label === "Set") - Number(ask!.picks[b].label === "Set")).map((i, n) => ({ label: ask!.picks[i].label!, icon: PICK_ICONS[ask!.picks[i].label!] ?? (ask!.picks[i].label!.startsWith("Change to") ? Shield : Zap), main: n === 0, run: () => choose(i) })),
       ...(materials ? [{ label: `Materials (${zone(key).cards.length - 1})`, icon: Layers, run: () => setOpen(key) }] : []),
     ];
     if (items.length || (facts && window.innerWidth < 1024)) menu(at, facts?.name ?? "Face-down card", [{ items }], read(facts, !items.length));
@@ -315,6 +326,9 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const targeted = new Map(log.flatMap(({ n, effect }) => (n > since && effect?.do === "target" ? effect.uids.map((uid) => [uid, n] as const) : [])));
   const okOf = (seat: Seat) => { const last = log.findLast((e) => e.by === seat && (e.effect?.do === "ok" || e.effect?.do === "thinking")); return last?.effect?.do === "ok" && last.n > since ? last.n : null; };
 
+  /** Which links of the chain were activated here. */
+  const links = (key: string) => table.chain?.map((link, i) => (link.at === key ? <span key={i} title={`Chain Link ${i + 1}`} className="pointer-events-none absolute -top-1.5 -left-1.5 z-10 grid size-7 place-items-center rounded-full border-2 border-panel bg-accent text-sm font-bold text-(--on-accent) shadow" style={{ marginLeft: `${table.chain!.slice(0, i).filter((x) => x.at === key).length * 1.1}rem` }}>{i + 1}</span> : null));
+
   function slotCell(key: string, name: string) {
     const [card, ...materials] = zone(key).cards;
     const zoneAt = zonePick(key);
@@ -332,6 +346,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
           />
         ) : fits ? <button className="size-full cursor-pointer rounded-lg text-xs text-accent" onClick={(e) => (zoneAt >= 0 ? choose(zoneAt) : pick(e, key, null))}>{name}</button>
           : <span aria-hidden className="px-1 text-center text-[0.6rem] leading-tight text-muted/60 max-sm:hidden">{name.replace(/ \d$/, "")}</span>}
+        {links(key)}
       </div>
     );
   }
@@ -340,7 +355,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
     const { count, cards: list } = zone(key);
     const top = pile === "deck" ? null : list[0] ?? null;
     const showsTop = top && (pile === "grave" || pile === "banished" || top.up);
-    const can = onTable && ask.picks.some((p) => p.uid && p.zone === key);
+    const can = clickable && ask!.picks.some((p) => p.uid && p.zone === key);
     return (
       <div key={key} style={at(locate(key))} {...dropProps(key)} className={`relative m-[2%] grid place-items-center rounded-lg border ${can ? "border-2 border-accent bg-accent/25 shadow-[0_0_0.8rem_0.15rem_var(--color-accent)]" : "border-dashed border-line"}`}>
         <button data-pile={key} className="grid size-full cursor-pointer place-items-center disabled:cursor-default" aria-label={`${seat === me ? "Your" : "Opponent's"} ${pileName(pile)}, ${count} cards${can ? ", something can be done" : ""}`} onPointerEnter={() => { if (showsTop) look(top.id); }} onClick={(e) => (picking ? undefined : pileMenu(e.currentTarget.getBoundingClientRect(), seat, pile))}>
@@ -349,6 +364,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
         </button>
         {count > 0 && <span className="pointer-events-none absolute right-0 bottom-0 rounded bg-black/80 px-1 text-xs font-bold text-white tabular-nums">{count}</span>}
         {count > 0 && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 mx-auto w-fit rounded bg-black/70 px-1 text-[0.6rem] text-white max-sm:hidden">{pileName(pile)}</span>}
+        {links(key)}
       </div>
     );
   }
@@ -377,6 +393,9 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
     );
   }
 
+  const waitsFor = ruled && !over && table.turn > 0 && table.asked !== null && !seats.includes(table.asked) ? table.asked : null;
+  const newTurn = ruled && !playback ? log.findLast((e) => e.n > since && e.text.startsWith("starts turn")) : undefined;
+  const End = ruled ? MovableEnd : FixedEnd;
   const names: [string, string] = [view.players[0].name, view.players[1]?.name ?? "Opponent"];
   const ready = plays && !over && table.turn > 0;
   const turnSeat = seats.includes(table.active) ? table.active : null;
@@ -420,6 +439,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
           {effects.map(({ entry, effect }) => (effect.do === "attack" ? <Strike key={entry.n} n={entry.n} board={board} from={locate(effect.at)} to={effect.to ? locate(effect.to) : { col: (board.columns - 1) / 2, row: entry.by === me ? -0.4 : board.rows - 0.6 }} />
             : effect.do === "shuffle" ? <Riffle key={entry.n} at={locate(effect.at)} />
               : readKey(effect.at).pile !== "hand" && <Declared key={entry.n} n={entry.n} kind={effect.do} card={effect.do === "effect" || readKey(effect.at).pile ? entry.ids?.[0] : undefined} style={at(locate(effect.at))} />))}
+          {newTurn && !over && <p key={newTurn.n} aria-hidden className="fx-fade pointer-events-none absolute inset-0 z-20 m-auto h-fit w-fit rounded-xl bg-black/75 px-6 py-3 text-2xl font-bold text-white">{plays && newTurn.by === me && !solo ? "Your turn" : `${names[newTurn.by]}'s turn`}</p>}
           {(table.turn === 0 || !rolled) && !over && (
             <div className="absolute inset-0 z-20 m-auto grid h-fit w-fit max-w-[90%] gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
               {table.rolls && <DiceRoll rolls={table.rolls} names={names} order={[them, me]} onDone={() => setRolled(true)} />}
@@ -429,15 +449,17 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
             </div>
           )}
           {over && (
-            <div className="absolute inset-0 z-20 m-auto grid h-fit w-fit gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
+            <End className="grid gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
               <p className="text-xl font-semibold">{table.winner === null ? "It's a draw" : `${names[table.winner]} wins`}</p>
               {plays && <div className="flex justify-center gap-2"><button className="btn-main" onClick={() => act({ type: "again" })}><RotateCcw />{solo ? "Start again" : "Next game"}</button>{view.replay && <Link className="btn" href={`/replay/${view.replay}`}><Clapperboard />Replay</Link>}<Link className="btn" href="/duel">Leave</Link></div>}
-            </div>
+            </End>
           )}
         </div>
 
         {playback?.controls}
-        {ask && onTable && ask.kind !== "turn" && <AskBar ask={ask} title={askTitle!} picked={picked} low={ask.picks.some((p) => p.zone === keyOf(them, "hand"))} onAnswer={(picks) => void answer(picks)} />}
+        {/* On small screens the panel with the players is out of sight. */}
+        {ruled && !playback && <p className="min-h-6 text-center text-sm font-medium lg:hidden">{waitsFor !== null ? `Waiting for ${names[waitsFor]}…` : ask?.kind === "turn" ? "Your move" : ""}</p>}
+        {ask && onTable && ask.kind !== "turn" && <AskBar ask={ask} title={askTitle!} picked={picked} cards={cards} onLook={look} low={ask.picks.some((p) => p.zone === keyOf(them, "hand"))} onAnswer={(picks) => void answer(picks)} />}
         {picking && (
           // On large screens it lies over the hand, where nothing has to be chosen, so the board doesn't move.
           <div role="status" className="flex min-h-10 flex-wrap items-center justify-center gap-2 rounded-lg border border-accent bg-panel px-3 py-1 text-sm lg:absolute lg:bottom-2 lg:left-(--strip) lg:right-0 lg:z-30 lg:mx-auto lg:w-fit lg:shadow-2xl"><b>{picking.prompt}</b>
@@ -460,12 +482,14 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
         <p role="status" className="text-sm text-danger empty:hidden">{status}</p>
         {player(them)}
         {player(me)}
+        {(table.chain?.length ?? 0) > 0 && <section aria-label="Chain" className="panel max-h-48 shrink-0 overflow-y-auto p-2"><h2 className="mb-1 text-xs font-semibold text-muted">Chain. The last effect resolves first</h2><Chain chain={table.chain!} cards={cards} names={names} onLook={look} /></section>}
         {ruled && ready && (
           <label className="flex items-center justify-between gap-2 text-sm">Ask me to respond
             <select className="field min-h-9! py-0!" value={view.respond} onChange={(e) => act({ type: "respond", respond: e.target.value as (typeof RESPOND)[number] })}>{RESPOND.map((r) => <option key={r} value={r}>{RESPOND_NAMES[r]}</option>)}</select>
           </label>
         )}
-        {ruled && !over && table.asked !== null && !seats.includes(table.asked) && <p role="status" className="text-sm text-muted">Waiting for {names[table.asked]}…</p>}
+        {ruled && ready && table.quiet && <p className="flex items-center justify-between gap-2 text-sm text-muted">You aren&apos;t asked again this turn.<button className="chip" onClick={() => act({ type: "respond", respond: view.respond })}><Bell />Ask me again</button></p>}
+        {waitsFor !== null && <p role="status" className="text-sm font-medium max-lg:hidden">Waiting for {names[waitsFor]}…</p>}
         {ready && !solo && !ruled && (
           <div className="grid grid-cols-2 gap-2">
             <button className={`${signal} bg-[#8a5a00] aria-pressed:ring-3 aria-pressed:ring-[#ffc53d]`} aria-pressed={table.thinking[me]} onClick={() => send({ do: "thinking", on: !table.thinking[me] })}><Hourglass />Thinking</button>
@@ -488,12 +512,12 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
         {view.watch && <CopyLink path={`/watch/${view.watch}`} label="Copy watch link" className="btn min-h-9! justify-self-start text-sm" />}
         {playback?.actions}
         {!plays && !playback && <p className="text-sm text-muted">You&apos;re watching. Hands and face-down cards stay hidden.</p>}
-        <Log log={rolled ? log : [] /* it would give the numbers away */} names={names} cards={cards} canTalk={plays} onLook={look} onSay={(text) => void send({ do: "say", text })} />
+        <Log newAfter={ruled && !playback && plays ? decidedAt : undefined} log={rolled ? log : [] /* it would give the numbers away */} names={names} cards={cards} canTalk={plays} onLook={look} onSay={(text) => void send({ do: "say", text })} />
       </aside>
 
       {windowKey && opened && (
         <PileWindow
-          key={windowKey} markOf={markOf} hidden={picking !== null} cards={cards} list={inWindow} unseen={opened.pile === "extra" ? zone(windowKey).count - inWindow.length : 0} canDrag={ready && !ruled} onClose={closeWindow}
+          key={windowKey} floating={ruled} markOf={markOf} hidden={picking !== null} cards={cards} list={inWindow} unseen={opened.pile === "extra" ? zone(windowKey).count - inWindow.length : 0} canDrag={ready && !ruled} onClose={closeWindow}
           title={opened.pile ? `${plays && opened.seat === me ? "Your" : `${names[opened.seat!]}'s`} ${pileName(opened.pile)}` : "Materials"}
           onOpen={(e, card) => clickCard(e, card, windowKey, zone(windowKey).cards.findIndex((c) => c.uid === card.uid))} onLook={look} onDrag={(e, card) => drag(card.uid)(e)}
         >
@@ -508,13 +532,14 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
       )}
       {related && (
         <RelatedWindow
-          key={related.id} card={related} format={view.format} onClose={() => setRelated(null)} onLook={setLooked}
+          key={related.id} floating={ruled} card={related} format={view.format} onClose={() => setRelated(null)} onLook={setLooked}
           onOpen={(e, card) => { setLooked(card); if (window.innerWidth < 1024) popup(e.currentTarget.getBoundingClientRect(), card.name, read(card, true)); }}
         />
       )}
-      {ask && !onTable && <Asking key={ask.n} ask={ask} title={askTitle!} cards={cards} placeName={placeName} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onLook={look} />}
+      {ask && !onTable && <Asking key={ask.n} ask={ask} title={askTitle!} cards={cards} names={names} chain={table.chain ?? []} placeName={placeName} textOf={(id) => (era !== null && cards[id]?.formats[era]?.text) || cards[id]?.text} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} who={solo && !table.alone ? names[ask.by] : null} onLook={look} />}
       {table.shown && table.shown.n !== closedShow && (!solo || ruled) && !picking && (
         <Shown
+          key={table.shown.n} floating={ruled}
           title={ruled && seats.includes(table.shown.by) ? "You see" : seats.includes(table.shown.by) ? "You are showing" : `${names[table.shown.by]} shows${plays ? " you" : ""}`} ids={table.shown.ids} cards={cards} canPoint={ready && !ruled && !seats.includes(table.shown.by)}
           onPoint={(index) => void send({ do: "point", shown: table.shown!.n, index })} onLook={look} onClose={() => setClosedShow(table.shown!.n)}
         />

@@ -93,7 +93,15 @@ export interface Ask {
   ordered?: true;
   /** What it is called to pick nothing, if that is allowed. */
   none?: string;
+  /** It asks for an effect: to respond with, of those that trigger now, or one that has to be activated. */
+  when?: "respond" | "trigger" | "must";
+  /** What just happened, as a line of the log. Left out while there is a chain to respond to. */
+  about?: Omit<SeenEntry, "n">;
+  /** The card this is for: whose effect asks, or what is being summoned. */
+  source?: number;
 }
+/** An activated effect that waits to resolve. The last one resolves first. */
+export interface ChainLink { by: Seat; id: number; at: string; text?: string }
 /** Which picks, in order, or the id of the named card. */
 export interface AskAnswer { n: number; picks: number[]; name?: number }
 /** When someone is asked if they want to respond: when it matters, whenever they could, or only if they must. */
@@ -130,6 +138,13 @@ export interface DuelState {
   /** The app plays this game by its rules, so nothing is moved by hand. */
   ruled?: true;
   ask?: Ask | null;
+  chain?: ChainLink[];
+  /** The turn in which each player doesn't want to be asked for responses any more. */
+  quiet?: [number, number];
+  /** The card its player chose to do something with, until that is done. */
+  doing?: number | null;
+  /** The last thing that happened, also what isn't in the log. */
+  event?: Omit<LogEntry, "n">;
   /** Cards that already lie under one that isn't in play yet, by its uid. */
   under?: Record<number, DuelCard[]>;
 }
@@ -544,18 +559,19 @@ export function duelView(s: DuelState, seats: Seat[], after: number) {
     });
     return [key, { count: cards.length, cards: seen }];
   }));
-  const { start, life, turn, chooser, rolls, active, started, phase, alone, shown, thinking, winner, draw, ruled, ask } = s;
+  const { start, life, turn, chooser, rolls, active, started, phase, alone, shown, thinking, winner, draw, ruled, ask, chain, quiet } = s;
   return {
-    zones, start, life, turn, chooser, rolls, active, phase, alone, shown: shown && mayKnow(shown.only, seats) ? { n: shown.n, by: shown.by, ids: shown.ids } : null, winner, draw, ruled, started: started ?? true, thinking: thinking ?? [false, false],
+    zones, start, life, turn, chooser, rolls, active, phase, alone, shown: shown && mayKnow(shown.only, seats) ? { n: shown.n, by: shown.by, ids: shown.ids } : null, winner, draw, ruled, chain, quiet: seats.some((seat) => quiet?.[seat] === turn) || undefined, started: started ?? true, thinking: thinking ?? [false, false],
     looking: s.looking.map((look) => look && { some: look.uids !== null }),
     /** Others only learn who is being asked. */
     asked: ask?.by ?? null,
     ask: ask && seats.includes(ask.by) ? ask : null,
-    log: s.log.filter((entry) => entry.n > after).map(({ only, ...entry }): SeenEntry => {
-      if (mayKnow(only, seats)) return entry;
-      const { ids, ...rest } = entry;
-      return { ...rest, count: ids?.length };
-    }),
+    log: s.log.filter((entry) => entry.n > after).map((entry) => seenBy(entry, seats)),
   };
+}
+/** A line of the log without what these players may not know. */
+export function seenBy<T extends Omit<LogEntry, "n">>({ only, ...entry }: T, seats: Seat[]): Omit<T, "only"> {
+  if (mayKnow(only, seats)) return entry;
+  return { ...entry, ids: undefined, count: entry.ids?.length };
 }
 export type TableView = ReturnType<typeof duelView>;

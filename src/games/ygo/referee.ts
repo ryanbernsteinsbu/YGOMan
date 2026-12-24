@@ -3,7 +3,7 @@ import {
   cardMatchesOpcode, OcgHintType, OcgLocation as L, type OcgMessage, OcgMessageType as M, type OcgOpCode, OcgPhase as P, OcgPosition as Pos, type OcgResponse, OcgResponseType as R, SelectBattleCMDAction as Battle,
   SelectIdleCMDAction as Idle,
 } from "ocgcore-wasm";
-import { type Ask, type AskAnswer, type AskPick, type DuelCard, type DuelState, isOver, keyOf, type LogEntry, other, type Respond, type Seat } from "@/core/duel-rules";
+import { type ChainLink, type Ask, type AskAnswer, type AskPick, type DuelCard, type DuelState, isOver, keyOf, type LogEntry, other, type Respond, type Seat, seenBy } from "@/core/duel-rules";
 import { UserError } from "@/core/errors";
 import type { Referee, RuledGame, RuleLibrary } from "../types";
 import { board } from "./duel";
@@ -33,7 +33,7 @@ class Play {
   readonly states: DuelState[] = [];
   /** What lies under each card. It follows the card wherever it goes, until each is moved by itself. */
   private under = new Map<number, DuelCard[]>();
-  chain: { by: Seat; id: number }[] = [];
+  readonly chain: ChainLink[];
   private hint: [bigint, bigint] = [0n, 0n];
   /** Set cards changed places, and only the engine knows which is where. */
   private mixed = false;
@@ -43,6 +43,7 @@ class Play {
   constructor(public s: DuelState, private first: Seat, private rules: Rules, private ids: Map<string, number>) {
     for (const [uid, cards] of Object.entries(s.under ?? {})) this.under.set(Number(uid), cards);
     delete s.under;
+    this.chain = s.chain ??= [];
     for (const [key, cards] of Object.entries(s.zones)) {
       if (this.isPile(key) || cards.length < 2) continue;
       this.under.set(cards[0].uid, cards.slice(1));
@@ -76,6 +77,7 @@ class Play {
 
   log(by: Seat, text: string, more: Partial<LogEntry> = {}) {
     this.s.log.push({ n: ++this.s.logged, by, text, ...more });
+    this.s.event = { by, text, ids: more.ids, only: more.only };
     if (this.s.log.length > MAX_LOG) this.s.log.shift();
     this.states.push(this.done());
   }
@@ -84,6 +86,7 @@ class Play {
     const last = this.s.log.at(-1);
     if (last && last.by === by && last.text === text && last.only === only && last.n > this.from && last.ids && text.includes("%")) {
       last.ids = [...last.ids, id];
+      this.s.event = { by, text, ids: last.ids, only };
       this.states.pop();
       this.states.push(this.done());
     } else this.log(by, text, { ids: [id], only, effect });
@@ -218,7 +221,12 @@ class Play {
         this.log(s.active, `starts turn ${s.turn}`);
         return;
       }
-      case M.NEW_PHASE: s.phase = PHASES.get(m.phase) ?? s.phase; this.settle(); return;
+      case M.NEW_PHASE:
+        s.phase = PHASES.get(m.phase) ?? s.phase;
+        s.doing = null;
+        s.event = { by: s.active, text: `is in the ${m.phase === P.DAMAGE || m.phase === P.DAMAGE_CAL ? "Damage Step" : board.phases[s.phase].name}` };
+        this.settle();
+        return;
       case M.DRAW: {
         const by = this.seat(m.player);
         const ids: number[] = [];
@@ -291,7 +299,7 @@ class Play {
       case M.CHAINING: {
         const { ids, at, card } = seen(m, m.code);
         const by = this.seat(m.triggering_controller);
-        this.chain[m.chain_size - 1] = { by, id: ids[0] };
+        this.chain[m.chain_size - 1] = { by, id: ids[0], at, text: this.effectText(m.description, "") || undefined };
         if (card && m.location === L.SZONE) card.up = isUp(m.position);
         this.settle();
         const zone = PILES.get(m.location);
@@ -300,9 +308,10 @@ class Play {
         return;
       }
       case M.CHAIN_SOLVING: this.settle(); return;
+      case M.CHAIN_SOLVED: this.chain.length = Math.min(this.chain.length, m.chain_size - 1); return;
       case M.CHAIN_NEGATED:
       case M.CHAIN_DISABLED: { const link = this.chain[m.chain_size - 1]; if (link) this.log(link.by, "has % negated", { ids: [link.id] }); return; }
-      case M.CHAIN_END: this.chain = []; this.settle(); return;
+      case M.CHAIN_END: this.chain.length = 0; this.settle(); return;
       case M.BECOME_TARGET: {
         const by = this.chain.at(-1)?.by ?? s.active;
         for (const spot of m.cards) {
@@ -446,8 +455,15 @@ class Play {
     return { id: spot.code ? this.idOf(spot.code) : card?.id, uid: card?.uid, zone: this.key(spot), ...more };
   }
 
-  /** The engine's question in the app's words, or null if it isn't one for people. */
   ask(q: Question, classic: boolean): Omit<Ask, "n"> | null {
+    const ask = this.words(q, classic);
+    if (!ask) return null;
+    if (ask.kind === "turn" || ask.when) this.s.doing = null;
+    const source = ask.when || ask.kind === "turn" ? undefined : ask.source ?? this.chain.at(-1)?.id ?? this.s.doing;
+    return { ...ask, ...(source && { source }) };
+  }
+  /** The engine's question in the app's words, or null if it isn't one for people. */
+  private words(q: Question, classic: boolean): Omit<Ask, "n"> | null {
     if (!("player" in q)) return null;
     const by = this.seat(q.player);
     this.asker = by;
@@ -470,11 +486,18 @@ class Play {
           ...(q.to_m2 ? [{ phase: 4 }] : []), ...(q.to_ep ? [{ end: true as const }] : []),
         ],
       };
-      case M.SELECT_CHAIN: return cards(q.forced ? "Choose the effect to activate" : this.chain.length ? "Chain a card or effect?" : "Activate a card or effect?",
-        q.selects.map((c) => this.pick(c, { label: this.effectText(c.description, "Activate") })), 1, 1, q.forced ? undefined : "Don't activate");
+      case M.SELECT_CHAIN: {
+        const when = q.forced ? "must" : triggersNow(q) ? "trigger" : "respond";
+        const { event } = this.s;
+        return {
+          ...cards({ must: "Choose the effect to activate", trigger: "Activate an effect that triggers now?", respond: this.chain.length ? "Chain a card or effect?" : "Activate a card or effect?" }[when],
+            q.selects.map((c) => this.pick(c, { label: this.effectText(c.description, "Activate") })), 1, 1, q.forced ? undefined : "Don't activate"),
+          when, ...(!this.chain.length && event && { about: seenBy(event, [by]) }),
+        };
+      }
       case M.SELECT_EFFECTYN: {
         const text = this.effectText(q.description, "").replace("%ls", this.nameOf(q.code)).replace("[%ls]", `the ${this.zoneName(this.key(q))}`);
-        return { ...options(text || `Use the effect of ${this.nameOf(q.code)}?`, [{ label: "Yes", id: this.idOf(q.code), uid: this.cardAt(q)?.uid }, { label: "No" }]) };
+        return { source: this.idOf(q.code), ...options(text || `Use the effect of ${this.nameOf(q.code)}?`, [{ label: "Yes", id: this.idOf(q.code), uid: this.cardAt(q)?.uid }, { label: "No" }]) };
       }
       case M.SELECT_YESNO: return options(this.effectText(q.description, "Do you want to?"), [{ label: "Yes" }, { label: "No" }]);
       case M.SELECT_OPTION: return options(this.title(q.player, "Choose one"), q.options.map((o) => ({ label: this.effectText(o, "This one") })));
@@ -601,11 +624,13 @@ function checkPicks(q: Question, ask: Ask, picks: number[]) {
   if (q.type === M.SELECT_SUM && !addsUp(q, picks)) throw new UserError(q.select_max ? `The total has to be at least ${q.amount}, without cards that aren't needed for it.` : `The total has to be ${q.amount}.`);
 }
 
+/** As in EDOPro: 0x7f marks effects that trigger now, and otherwise it counts the effects that suit this moment. */
+const triggersNow = (q: { spe_count: number }) => q.spe_count === 0x7f;
+
 /** Answers without asking: when there is nothing to decide, when a player doesn't want to be asked, or when nobody is there. */
 function withoutAsking(q: Question, ask: Omit<Ask, "n">, respond: Respond | "nobody"): number[] | null {
   if (q.type === M.SELECT_CHAIN && !q.forced) {
-    // As in EDOPro: 0x7f marks effects that trigger now, and otherwise it counts the effects that suit this moment.
-    const triggers = q.spe_count === 0x7f;
+    const triggers = triggersNow(q);
     if (!q.selects.length || respond === "nobody" || (!triggers && (respond === "off" || (respond === "auto" && q.spe_count === 0)))) return [];
     return null;
   }
@@ -655,7 +680,7 @@ export const referee: Referee = {
         ({ wanted } = play);
         const answers: string[] = [];
         play.settle();
-        if (answer) play.chain = engine.table.chain.map((link) => ({ by: play.seat(link.triggering_controller), id: play.idOf(link.code) }));
+        if (answer && state.ask?.kind === "turn") play.s.doing = state.ask.picks[answer.picks[0]]?.id ?? null;
         let messages = answer ? [] : started;
         let given: { picks: number[]; name?: number } | null = null;
         if (answer) {
@@ -689,7 +714,7 @@ export const referee: Referee = {
           }
           const ask = play.ask(next, game.classic);
           if (!ask) throw new Error(`The duel waits for ${M[next.type]}.`);
-          const auto = next.type === M.ROCK_PAPER_SCISSORS ? [randomInt(3)] : withoutAsking(next, ask, respond[ask.by]);
+          const auto = next.type === M.ROCK_PAPER_SCISSORS ? [randomInt(3)] : withoutAsking(next, ask, respond[ask.by] !== "nobody" && play.s.quiet?.[ask.by] === play.s.turn ? "off" : respond[ask.by]);
           if (auto === null) {
             play.states.push(play.done({ ...ask, n: game.answers.length + answers.length + 1 }));
             return { states: play.states, answers };

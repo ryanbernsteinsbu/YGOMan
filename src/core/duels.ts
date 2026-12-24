@@ -44,7 +44,8 @@ export const DuelAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), ready: z.boolean() }),
   z.object({ type: z.literal("move"), as: z.union([z.literal(0), z.literal(1)]), move: DuelMove }),
   /** The answer to what an automatic duel asked. */
-  z.object({ type: z.literal("answer"), as: z.union([z.literal(0), z.literal(1)]), n: z.number().int(), picks: z.array(z.number().int().min(0)).max(200), name: z.number().int().positive().optional() }),
+  z.object({ type: z.literal("answer"), as: z.union([z.literal(0), z.literal(1)]), n: z.number().int(), picks: z.array(z.number().int().min(0)).max(200), name: z.number().int().positive().optional(), quiet: z.literal(true).optional() }),
+  /** Also ends not being asked for the rest of a turn. */
   z.object({ type: z.literal("respond"), respond: z.enum(RESPOND) }),
   z.object({ type: z.literal("again") }),
   z.object({ type: z.literal("close") }),
@@ -264,12 +265,12 @@ async function perform(tx: Db, me: DuelViewer, token: string, action: DuelAction
       if (!seats.includes(action.as)) throw new UserError("That's your opponent's to do.");
       const { state, ruled } = row;
       if (!state?.ask || !ruled || state.ask.by !== action.as || state.ask.n !== action.n) throw new UserError("The duel has moved on. Look again.");
-      await goOn(state, ruled, action);
+      await goOn(action.quiet ? { ...state, quiet: ([0, 1] as const).map((seat) => (seat === action.as ? state.turn : state.quiet?.[seat] ?? 0)) as [number, number] } : state, ruled, action);
       return;
     }
     case "respond":
       playersOnly();
-      await save({ players: withMine({ respond: action.respond }) });
+      await save({ players: withMine({ respond: action.respond }), ...(row.state && { state: { ...row.state, quiet: ([0, 1] as const).map((seat) => (seats.includes(seat) ? 0 : row.state!.quiet?.[seat] ?? 0)) as [number, number] } }) });
       return;
     case "again":
       playersOnly();
@@ -369,7 +370,8 @@ export interface DuelUpdate { view: RoomView; cards: Cards }
 export const cardsIn = ({ table, deck }: { table: TableView | Step | null; deck?: RoomView["deck"] }) => [
   ...Object.values(deck?.zones ?? {}).flat(),
   ...Object.values(table?.zones ?? {}).flatMap((zone) => zone?.cards.flatMap((c) => c.id ?? []) ?? []),
-  ...table?.log?.flatMap((entry) => entry.ids ?? []) ?? [], ...table?.shown?.ids ?? [], ...table?.ask?.picks.flatMap((p) => p.id ?? []) ?? [],
+  ...table?.log?.flatMap((entry) => entry.ids ?? []) ?? [], ...table?.shown?.ids ?? [], ...table?.chain?.map((link) => link.id) ?? [],
+  ...table?.ask ? [...table.ask.picks.flatMap((p) => p.id ?? []), ...table.ask.about?.ids ?? [], table.ask.source ?? 0].filter(Boolean) : [],
 ];
 
 const plays = (userId: string) => sql`${duel.players} @> ${JSON.stringify([{ id: userId }])}::jsonb`;

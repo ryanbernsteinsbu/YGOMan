@@ -73,6 +73,9 @@ html[data-theme="dark"] { color-scheme: dark; }
 .fx-riffle { animation: fx-riffle 0.7s ease-in-out both; }
 .fx-deal { animation: fx-deal 0.35s ease-out; }
 .fx-ok { animation: fx-ok 4s ease-out both; }
+/* A question waits until cards have landed, and can't be answered by a click that was meant for something else. */
+.fx-window { animation: fx-window 0.18s ease-out 0.35s both; }
+@keyframes fx-window { from { opacity: 0; visibility: hidden; transform: scale(0.96); } }
 .fx-roll { animation: fx-roll 1.5s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
 @keyframes fx-roll { from { transform: translateY(-3rem) rotateX(calc(var(--x) + 1080deg)) rotateY(calc(var(--y) - 720deg)); } to { transform: rotateX(var(--x)) rotateY(var(--y)); } }
 @keyframes fx-declare { 0% { opacity: 0; transform: scale(0.6); } 12% { opacity: 1; transform: scale(1.5); } 20%, 80% { opacity: 1; transform: scale(1.35); } 100% { opacity: 0; transform: scale(1.35); } }
@@ -88,4 +91,5 @@ html[data-theme="dark"] { color-scheme: dark; }
   .fx-roll { animation-duration: 1ms; } /* it still has to end, because that shows the result */
   .fx-ring, .fx-riffle, .fx-deal { animation: none; opacity: 0; }
   .fx-deal { opacity: 1; }
+  .fx-window { animation-duration: 1ms; }
 }

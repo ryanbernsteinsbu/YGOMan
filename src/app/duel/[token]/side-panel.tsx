@@ -37,7 +37,7 @@ export function PlayerBox({ name, wins, online, life, lifeName, active, thinking
   );
 }
 
-function Line({ entry, names, cards, onLook }: { entry: SeenEntry; names: string[]; cards: Cards; onLook: (id: number) => void }) {
+export function Line({ entry, names, cards, onLook }: { entry: SeenEntry; names: string[]; cards: Cards; onLook: (id: number) => void }) {
   if (entry.chat) return <p className="rounded-md bg-accent/15 px-2 py-1 break-words"><b>{names[entry.by]}:</b> {entry.text}</p>;
   const ids = entry.ids ?? [];
   const link = (id: number, i: number) => <button key={i} type="button" className="link cursor-pointer text-left text-ink" onPointerEnter={() => onLook(id)} onClick={() => onLook(id)}>{cards[id]?.name ?? "a card"}</button>;
@@ -48,7 +48,10 @@ function Line({ entry, names, cards, onLook }: { entry: SeenEntry; names: string
   return <p className="text-muted"><b className="font-medium text-ink">{names[entry.by]}</b> {parts.map((text, i) => <span key={i}>{i > 0 && shown(i - 1)}{text}</span>)}</p>;
 }
 
-export function Log({ log, names, cards, canTalk, onLook, onSay }: { log: SeenEntry[]; names: [string, string]; cards: Cards; canTalk: boolean; onLook: (id: number) => void; onSay: (text: string) => void }) {
+export function Log({ log, names, cards, canTalk, newAfter = Infinity, onLook, onSay }: {
+  /** Lines after this one get a mark. */
+  newAfter?: number;
+  log: SeenEntry[]; names: [string, string]; cards: Cards; canTalk: boolean; onLook: (id: number) => void; onSay: (text: string) => void }) {
   const list = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const last = log.at(-1)?.n;
@@ -56,7 +59,7 @@ export function Log({ log, names, cards, canTalk, onLook, onSay }: { log: SeenEn
   return (
     <section aria-label="Log and chat" className="panel flex min-h-0 flex-1 flex-col p-2.5 max-lg:h-80 max-lg:flex-none">
       <div ref={list} role="log" className="grid min-h-0 flex-1 content-start gap-1 overflow-y-auto text-[0.8rem] leading-snug">
-        {log.filter((entry, i) => entry.effect?.do !== "shuffle" || entry.text !== log[i + 1]?.text || entry.by !== log[i + 1].by).map((entry) => <Line key={entry.n} entry={entry} names={names} cards={cards} onLook={onLook} />)}
+        {log.filter((entry, i) => entry.effect?.do !== "shuffle" || entry.text !== log[i + 1]?.text || entry.by !== log[i + 1].by).map((entry) => <div key={entry.n} className={entry.n > newAfter ? "border-l-2 border-accent pl-1.5" : ""}><Line entry={entry} names={names} cards={cards} onLook={onLook} /></div>)}
       </div>
       {canTalk && (
         <form className="mt-2 flex gap-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onSay(text); setText(""); } }}>

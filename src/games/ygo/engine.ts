@@ -149,12 +149,10 @@ export class Engine {
    */
   private look() {
     const cardsAt = (controller: 0 | 1, location: number, flags: number) => this.core.duelQueryLocation(this.handle, { flags: flags as never, controller, location: location as never });
-    const { players, chain } = this.core.duelQueryField(this.handle);
+    const { players } = this.core.duelQueryField(this.handle);
     return {
       /** The engine goes below zero, which arrives here as a huge number. */
       life: players.map((p) => Math.max(0, (p as unknown as { lp: number }).lp | 0)),
-      /** The effects that wait to resolve, first one first. */
-      chain,
       /** By player and place. */
       cards: ([0, 1] as const).map((controller) => new Map<number, ReturnType<typeof cardsAt>>([
         ...PILES.map((at) => [at, cardsAt(controller, at, Q.CODE | Q.POSITION)] as const),

@@ -40,17 +40,21 @@ const DRAW_FILE = "/sounds/draw.mp3";
 const DRAW_SILENCE = 0.1; // seconds before it can be heard
 
 /** Targets are silent. */
-export const SOUNDS: Partial<Record<Effect["do"], (audio: Audio) => void>> = {
+export const SOUNDS: Partial<Record<Effect["do"] | "asked", (audio: Audio) => void>> = {
   shuffle: (a) => { for (let i = 0; i < 7; i++) air(a, i * 0.07, 0.1, 350, 1300 + (i % 3) * 200, 0.22, 0.35); },
   effect: (a) => { [523, 784, 1047, 1568].forEach((pitch, i) => tone(a, i * 0.07, 0.45, pitch, 0.13, "triangle")); },
   activate: (a) => { air(a, 0, 0.35, 500, 3000, 0.12, 0.6); tone(a, 0.12, 0.6, 392, 0.12, "triangle", 784); tone(a, 0.3, 0.6, 1175, 0.09); },
   attack: (a) => { air(a, 0, 0.25, 200, 1000, 0.2); tone(a, 0.18, 0.3, 160, 0.14, "triangle", 45); },
   thinking: (a) => { tone(a, 0, 0.22, 330, 0.2); tone(a, 0.2, 0.35, 262, 0.2); },
+  asked: (a) => { tone(a, 0, 0.18, 784, 0.14, "triangle"); tone(a, 0.14, 0.4, 1175, 0.12, "triangle"); },
   ok: (a) => { tone(a, 0, 0.14, 659, 0.18); tone(a, 0.12, 0.3, 988, 0.18); },
 };
 
-/** Plays what the new lines of the log sound like. Lines up to `since` and from before the page opened stay silent. */
-export function useSounds(log: SeenEntry[], muted: boolean, since: number) {
+/**
+ * Plays what the new lines of the log sound like. Lines up to `since` and from before the page opened stay silent.
+ * `turnOf` says whose decision an automatic duel waits for, so it can call a player back who had to wait.
+ */
+export function useSounds(log: SeenEntry[], muted: boolean, since: number, turnOf: "me" | "other" | null = null) {
   const audio = useRef<AudioContext>(null);
   const drawing = useRef<AudioBuffer>(null);
   const last = useRef(log.at(-1)?.n ?? 0);
@@ -78,4 +82,9 @@ export function useSounds(log: SeenEntry[], muted: boolean, since: number) {
       source.start(0, DRAW_SILENCE);
     }
   }, [log, muted, since]);
+  const waited = useRef(false);
+  useEffect(() => {
+    if (turnOf === "me" && waited.current && !muted && audio.current?.state === "running") SOUNDS.asked!(audio.current);
+    waited.current = turnOf === "other";
+  }, [turnOf, muted]);
 }
