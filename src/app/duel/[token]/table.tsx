@@ -478,7 +478,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
         <div className="relative grid grid-cols-[repeat(7,var(--w))] grid-rows-[repeat(5,var(--h))]">
           {([them, me] as const).flatMap((seat) => (table.alone && seat !== first ? [] : (["deck", "extra", "grave", "banished"] as const).map((pile) => pileCell(seat, pile))))}
           {slotKeys(board, me, true).map(({ key, slot }) => slotCell(key, slot.name))}
-          {effects.map(({ entry, effect }) => (effect.do === "attack" ? <Strike key={entry.n} from={locate(effect.at)} to={effect.to ? locate(effect.to) : { col: (board.columns - 1) / 2, row: entry.by === me ? -0.4 : board.rows - 0.6 }} />
+          {effects.map(({ entry, effect }) => (effect.do === "attack" ? <Strike key={entry.n} n={entry.n} board={board} from={locate(effect.at)} to={effect.to ? locate(effect.to) : { col: (board.columns - 1) / 2, row: entry.by === me ? -0.4 : board.rows - 0.6 }} />
             : effect.do === "shuffle" ? <Riffle key={entry.n} at={locate(effect.at)} />
               : readKey(effect.at).pile !== "hand" && <Declared key={entry.n} n={entry.n} kind={effect.do} card={effect.do !== "target" || readKey(effect.at).pile ? entry.ids?.[0] : undefined} style={at(locate(effect.at))} />))}
           {newTurn && !over && <p key={newTurn.n} aria-hidden className="fx-banner fx-fade pointer-events-none absolute inset-0 z-20 m-auto h-fit w-fit rounded-xl bg-black/75 px-6 py-3 text-2xl font-bold text-white">{plays && newTurn.by === me && !solo ? "Your turn" : `${names[newTurn.by]}'s turn`}</p>}

@@ -131,16 +131,23 @@ export const Riffle = ({ at }: { at: Place }) => (
   </div>
 );
 
-/** An attack, from one place to another: an arrow in three dimensions that draws back, flies and sticks. Attacks on a player go beyond the edge of the board. */
-export const Strike = ({ from, to }: { from: Place; to: Place }) => (
-  <>
-    <span aria-hidden style={cell(from)} className="pointer-events-none z-20 grid place-items-center"><Sign sign="swords" color={RED} className="fx-declare"><Swords /></Sign></span>
-    <div aria-hidden data-fx="attack" className="fx-attack" style={{ "--x": from.col + 0.5, "--y": from.row + 0.5, "--dx": to.col - from.col, "--dy": to.row - from.row } as CSSProperties}>
-      <span className="fx-path">
-        <i className="fx-trail" />
-        <i className="fx-hit" />
-        <i className="fx-spear" />
-      </span>
-    </div>
-  </>
-);
+/** An attack, from one place to another: a flat arrow, or in the fantasy theme a spear in three dimensions. Attacks on a player go beyond the edge of the board. */
+export function Strike({ n, board, from, to }: { n: number; board: DuelBoard; from: Place; to: Place }) {
+  return (
+    <>
+      <div aria-hidden data-attack="plain" className="contents">
+        <svg aria-hidden data-fx="attack" className="fx-fade pointer-events-none absolute inset-0 z-20 size-full" viewBox={`0 0 ${board.columns * 100} ${board.rows * 100}`} preserveAspectRatio="none">
+          <defs><marker id={`head-${n}`} viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0382c" /></marker></defs>
+          <line x1={from.col * 100 + 50} y1={from.row * 100 + 50} x2={to.col * 100 + 50} y2={to.row * 100 + 50} stroke="#e0382c" strokeWidth="9" strokeLinecap="round" opacity="0.85" markerEnd={`url(#head-${n})`} />
+        </svg>
+        <span aria-hidden style={{ ...cell(from), "--dx": `calc(var(--w) * ${to.col - from.col})`, "--dy": `calc(var(--h) * ${to.row - from.row})` } as CSSProperties} className="fx-strike pointer-events-none z-30 grid place-items-center"><Sign sign="swords" color={RED}><Swords /></Sign></span>
+      </div>
+      <div aria-hidden data-attack="spear" className="hidden">
+        <span style={cell(from)} className="pointer-events-none z-20 grid place-items-center"><Sign sign="swords" color={RED} className="fx-declare"><Swords /></Sign></span>
+        <div className="fx-attack" style={{ "--x": from.col + 0.5, "--y": from.row + 0.5, "--dx": to.col - from.col, "--dy": to.row - from.row } as CSSProperties}>
+          <span className="fx-path"><i className="fx-trail" /><i className="fx-hit" /><i className="fx-spear" /></span>
+        </div>
+      </div>
+    </>
+  );
+}

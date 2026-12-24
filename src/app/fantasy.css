@@ -104,14 +104,25 @@ html[data-theme="fantasy"] {
   [data-fx="effect"] > .fx-declare:not([data-sign]) { box-shadow: 0 0 2rem 0.4rem rgb(180 205 255 / 0.85); }
   [title^="Chain Link"], [title="Counters"] { border: 0; width: 2.1rem; height: 2.1rem; color: #eceff3; text-shadow: 0 0 3px #000, 0 1px 0 #000; box-shadow: none; background: url("./fantasy/socket.webp") center / 100% 100%, radial-gradient(circle, #17181b 58%, transparent 60%); }
 
-  .fx-attack { --arrow: url("./fantasy/spear.webp"); --trail: rgb(130 18 12 / 0.85); }
+  [data-attack="plain"] { display: none; }
+  [data-attack="spear"] { display: contents; }
+  /* An attack: a strip of 18 pictures of a spear in three dimensions. It draws back (0-7), flies (8-16) and sticks (17). */
+  .fx-attack {
+    position: absolute; inset: 0; z-index: 40; pointer-events: none; animation: fx-lift 2s 0.25s both;
+    .fx-path { position: absolute; left: calc(var(--w) * var(--x)); top: calc(var(--h) * var(--y)); --len: hypot(calc(var(--w) * var(--dx)), calc(var(--h) * var(--dy))); --long: calc(var(--cw) * 3); transform: rotate(atan2(calc(var(--h) * var(--dy)), calc(var(--w) * var(--dx)))); }
+    .fx-path i { position: absolute; }
+    .fx-spear { left: calc(var(--long) * -0.5); top: calc(var(--long) * -0.22); width: var(--long); height: calc(var(--long) * 0.44); background: url("./fantasy/spear.webp") 0 0 / 100% 1800%; animation: fx-spear 2s 0.25s both, fx-frames 2s 0.25s both; }
+    .fx-trail { top: calc(var(--cw) * -0.13); width: calc(var(--len) - var(--cw) * 0.4); height: calc(var(--cw) * 0.26); transform-origin: 0 50%; background: linear-gradient(90deg, transparent, rgb(130 18 12 / 0.85) 80%, transparent); clip-path: polygon(0 50%, 90% 0, 100% 50%, 90% 100%); animation: fx-trail 2s 0.25s both; }
+    .fx-hit { left: calc(var(--len) - var(--cw) * 0.7); top: calc(var(--cw) * -0.7); width: calc(var(--cw) * 1.4); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff 4%, #ffb3a6 14%, #ff3b2f99 34%, transparent 66%); animation: fx-hit 0.5s 1.25s ease-out both; }
+    @media (prefers-reduced-motion: reduce) { .fx-spear, .fx-trail, .fx-hit { animation-name: fx-fade; } .fx-spear { transform: translateX(calc(var(--len) / 2)); } }
+  }
 
   /* The pointer is a gauntlet, and glows over what can be clicked. */
-  --point: url("./fantasy/gauntlet-1x.png") 3 4, default;
-  --press: url("./fantasy/gauntlet-lit-1x.png") 3 4, pointer;
-  @supports (cursor: image-set(url("./fantasy/gauntlet-1x.png") 1x) 3 4, default) {
-    --point: image-set(url("./fantasy/gauntlet-1x.png") 1x, url("./fantasy/gauntlet-2x.png") 2x) 3 4, default;
-    --press: image-set(url("./fantasy/gauntlet-lit-1x.png") 1x, url("./fantasy/gauntlet-lit-2x.png") 2x) 3 4, pointer;
+  --point: url("./fantasy/gauntlet-1x.png") 3 2, default;
+  --press: url("./fantasy/gauntlet-lit-1x.png") 3 2, pointer;
+  @supports (cursor: image-set(url("./fantasy/gauntlet-1x.png") 1x) 3 2, default) {
+    --point: image-set(url("./fantasy/gauntlet-1x.png") 1x, url("./fantasy/gauntlet-2x.png") 2x) 3 2, default;
+    --press: image-set(url("./fantasy/gauntlet-lit-1x.png") 1x, url("./fantasy/gauntlet-lit-2x.png") 2x) 3 2, pointer;
   }
   &, button, label, select, summary, .cursor-default { cursor: var(--point); }
   :is(a[href], button:not(:disabled), select:not(:disabled), summary, label:has(input:not(:disabled)), input:is([type="checkbox"], [type="radio"], [type="range"]), .cursor-pointer):not(.cursor-grab, .cursor-col-resize, .cursor-default) { cursor: var(--press); }
@@ -161,3 +172,19 @@ html[data-theme="fantasy"] {
   /* A winged skull closes every page. */
   .group\/page > main::after { content: ""; display: block; height: 56px; margin-top: 3rem; background: url("./fantasy/divider.webp") 50% / 360px 56px no-repeat; }
 }
+
+@keyframes fx-spear {
+  0% { opacity: 0; transform: scale(0.6); }
+  14% { opacity: 1; }
+  38% { transform: translateX(calc(var(--cw) * -0.45)) scale(1.3); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6); }
+  51% { transform: translateX(calc(var(--len) - var(--long) * 0.38)); }
+  54% { transform: translateX(calc(var(--len) - var(--long) * 0.38)) rotate(2.5deg); }
+  57% { transform: translateX(calc(var(--len) - var(--long) * 0.38)) rotate(-1.8deg); }
+  60% { transform: translateX(calc(var(--len) - var(--long) * 0.38)) rotate(0.8deg); }
+  64%, 86% { opacity: 1; transform: translateX(calc(var(--len) - var(--long) * 0.38)); }
+  100% { opacity: 0; transform: translateX(calc(var(--len) - var(--long) * 0.38)); }
+}
+@keyframes fx-frames { 0% { background-position: 0 0; animation-timing-function: steps(8, end); } 38% { background-position: 0 47.06%; animation-timing-function: steps(9, end); } 51%, 100% { background-position: 0 100%; } }
+@keyframes fx-lift { 0% { filter: drop-shadow(0 0 2px #000a); } 38% { filter: drop-shadow(0 26px 7px #0009); } 51%, 100% { filter: drop-shadow(0 3px 3px #000c); } }
+@keyframes fx-trail { 0%, 38% { opacity: 1; transform: scaleX(0); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6); } 51% { opacity: 1; transform: none; } 80%, 100% { opacity: 0; transform: none; } }
+@keyframes fx-hit { 0% { opacity: 0; transform: scale(0.2); } 1% { opacity: 1; } to { opacity: 0; transform: scale(1.5); } }
