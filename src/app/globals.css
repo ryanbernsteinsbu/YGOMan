@@ -69,8 +69,18 @@ html[data-theme="dark"] { color-scheme: dark; }
 .fx-declare { animation: fx-declare 1s ease-out both; }
 .fx-ring { animation: fx-ring 0.45s ease-out 0.08s 2 both; }
 .fx-target { animation: fx-target 1.6s ease-out both; }
+.fx-title { animation: fx-title 1.4s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
 .fx-fade { animation: fx-fade 2.2s ease-out both; }
-.fx-strike { animation: fx-strike 2.2s ease-in-out both; }
+/* An attack: a strip of 18 pictures of an arrow in three dimensions. It draws back (0-7), flies (8-16) and sticks (17). */
+.fx-attack {
+  position: absolute; inset: 0; z-index: 40; pointer-events: none; animation: fx-lift 2s 0.25s both;
+  --arrow: url("./arrow.webp"); --trail: #ff3b2fcc;
+  .fx-path { position: absolute; left: calc(var(--w) * var(--x)); top: calc(var(--h) * var(--y)); --len: hypot(calc(var(--w) * var(--dx)), calc(var(--h) * var(--dy))); --long: calc(var(--cw) * 3); transform: rotate(atan2(calc(var(--h) * var(--dy)), calc(var(--w) * var(--dx)))); }
+  .fx-path i { position: absolute; }
+  .fx-spear { left: calc(var(--long) * -0.5); top: calc(var(--long) * -0.22); width: var(--long); height: calc(var(--long) * 0.44); background: var(--arrow) 0 0 / 100% 1800%; animation: fx-spear 2s 0.25s both, fx-frames 2s 0.25s both; }
+  .fx-trail { top: calc(var(--cw) * -0.13); width: calc(var(--len) - var(--cw) * 0.4); height: calc(var(--cw) * 0.26); transform-origin: 0 50%; background: linear-gradient(90deg, transparent, var(--trail) 80%, transparent); clip-path: polygon(0 50%, 90% 0, 100% 50%, 90% 100%); animation: fx-trail 2s 0.25s both; }
+  .fx-hit { left: calc(var(--len) - var(--cw) * 0.7); top: calc(var(--cw) * -0.7); width: calc(var(--cw) * 1.4); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff 4%, #ffb3a6 14%, #ff3b2f99 34%, transparent 66%); animation: fx-hit 0.5s 1.25s ease-out both; }
+}
 .fx-riffle { animation: fx-riffle 0.7s ease-in-out both; }
 .fx-deal { animation: fx-deal 0.35s ease-out; }
 .fx-ok { animation: fx-ok 4s ease-out both; }
@@ -83,12 +93,29 @@ html[data-theme="dark"] { color-scheme: dark; }
 @keyframes fx-target { 0% { opacity: 0; transform: scale(1.5); } 15% { opacity: 1; transform: scale(0.97); } 22%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
 @keyframes fx-ring { from { opacity: 0.9; transform: scale(0.5); } to { opacity: 0; transform: scale(2.4); } }
 @keyframes fx-fade { 0%, 100% { opacity: 0; } 10%, 75% { opacity: 1; } }
-@keyframes fx-strike { 0% { opacity: 0; transform: scale(0.5); } 15% { opacity: 1; transform: scale(1.3); } 45%, 80% { opacity: 1; transform: translate(var(--dx), var(--dy)); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+@keyframes fx-spear {
+  0% { opacity: 0; transform: scale(0.6); }
+  14% { opacity: 1; }
+  38% { transform: translateX(calc(var(--cw) * -0.45)) scale(1.3); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6); }
+  51% { transform: translateX(calc(var(--len) - var(--long) * 0.38)); }
+  54% { transform: translateX(calc(var(--len) - var(--long) * 0.38)) rotate(2.5deg); }
+  57% { transform: translateX(calc(var(--len) - var(--long) * 0.38)) rotate(-1.8deg); }
+  60% { transform: translateX(calc(var(--len) - var(--long) * 0.38)) rotate(0.8deg); }
+  64%, 86% { opacity: 1; transform: translateX(calc(var(--len) - var(--long) * 0.38)); }
+  100% { opacity: 0; transform: translateX(calc(var(--len) - var(--long) * 0.38)); }
+}
+@keyframes fx-frames { 0% { background-position: 0 0; animation-timing-function: steps(8, end); } 38% { background-position: 0 47.06%; animation-timing-function: steps(9, end); } 51%, 100% { background-position: 0 100%; } }
+@keyframes fx-lift { 0% { filter: drop-shadow(0 0 2px #000a); } 38% { filter: drop-shadow(0 26px 7px #0009); } 51%, 100% { filter: drop-shadow(0 3px 3px #000c); } }
+@keyframes fx-trail { 0%, 38% { opacity: 1; transform: scaleX(0); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.6); } 51% { opacity: 1; transform: none; } 80%, 100% { opacity: 0; transform: none; } }
+@keyframes fx-hit { 0% { opacity: 0; transform: scale(0.2); } 1% { opacity: 1; } to { opacity: 0; transform: scale(1.5); } }
+@keyframes fx-title { 0% { opacity: 0; transform: scale(1.9); filter: blur(6px); } 18%, 70% { opacity: 1; transform: none; filter: none; } 100% { opacity: 0; transform: scale(0.96); } }
 @keyframes fx-riffle { 0%, 50%, 99% { opacity: 1; transform: none; } 25%, 75% { opacity: 1; transform: translateX(calc(var(--way) * 55%)) rotate(calc(var(--way) * 10deg)); } 100% { opacity: 0; } }
 @keyframes fx-deal { from { opacity: 0.4; transform: translate(var(--from), -8%) rotate(4deg); } }
 @keyframes fx-ok { 0% { width: 2.5rem; opacity: 0; transform: scale(0.3); } 8% { transform: scale(1.35); } 14%, 90% { width: 2.5rem; opacity: 1; transform: none; } 100% { width: 0; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .fx-declare, .fx-target, .fx-strike { animation-name: fx-fade; }
+  .fx-declare, .fx-target, .fx-title { animation-name: fx-fade; }
+  .fx-attack .fx-spear { animation-name: fx-fade; transform: translateX(calc(var(--len) / 2)); }
+  .fx-attack .fx-trail, .fx-attack .fx-hit { animation-name: fx-fade; }
   .fx-roll { animation-duration: 1ms; } /* it still has to end, because that shows the result */
   .fx-ring, .fx-riffle, .fx-deal { animation: none; opacity: 0; }
   .fx-deal { opacity: 1; }

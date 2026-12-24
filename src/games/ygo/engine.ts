@@ -156,7 +156,7 @@ export class Engine {
       /** By player and place. */
       cards: ([0, 1] as const).map((controller) => new Map<number, ReturnType<typeof cardsAt>>([
         ...PILES.map((at) => [at, cardsAt(controller, at, Q.CODE | Q.POSITION)] as const),
-        ...FIELD.map((at) => [at, cardsAt(controller, at, Q.CODE | Q.POSITION | Q.ATTACK | Q.DEFENSE | Q.COUNTERS | Q.OVERLAY_CARD)] as const),
+        ...FIELD.map((at) => [at, cardsAt(controller, at, Q.CODE | Q.POSITION | Q.ATTACK | Q.DEFENSE | Q.COUNTERS | Q.OVERLAY_CARD | Q.STATUS)] as const),
       ])),
     };
   }

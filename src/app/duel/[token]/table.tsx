@@ -433,6 +433,8 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   }
 
   const waitsFor = ruled && !over && table.turn > 0 && table.asked !== null && !seats.includes(table.asked) ? table.asked : null;
+  /** A chain began to resolve since this player last looked. */
+  const resolved = ruled && !over ? log.findLast((e) => e.n > since && e.effect?.do === "resolve") : undefined;
   const newTurn = ruled && !playback ? log.findLast((e) => e.n > since && e.text.startsWith("starts turn")) : undefined;
   const Middle = ruled ? MovableBox : FixedBox;
   const names: [string, string] = [view.players[0].name, view.players[1]?.name ?? "Opponent"];
@@ -470,16 +472,17 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
       </aside>
 
       <div className="relative flex min-w-0 touch-manipulation flex-col items-center justify-between gap-1 max-lg:order-3 lg:pl-(--strip)">
-        {effects.map(({ entry, effect: { at } }) => readKey(at).pile === "hand" && <Declared key={entry.n} n={entry.n} kind="effect" card={entry.ids?.[0]} className={`absolute inset-x-0 h-[calc(var(--h)*1.1)] lg:left-(--strip) ${readKey(at).seat === me ? "bottom-[calc(var(--h)*0.25)]" : "top-[calc(var(--h)*0.3)]"}`} />)}
+        {effects.map(({ entry, effect, effect: { at } }) => readKey(at).pile === "hand" && <Declared key={entry.n} n={entry.n} kind={effect.do === "negated" ? "negated" : "effect"} card={entry.ids?.[0]} className={`absolute inset-x-0 h-[calc(var(--h)*1.1)] lg:left-(--strip) ${readKey(at).seat === me ? "bottom-[calc(var(--h)*0.25)]" : "top-[calc(var(--h)*0.3)]"}`} />)}
         {ruled && <Reveal key={playback?.since} entries={log.filter((e) => e.n > since && e.effect?.do === "show" && e.ids)} />}
         {!table.alone && hand(them)}
         <div className="relative grid grid-cols-[repeat(7,var(--w))] grid-rows-[repeat(5,var(--h))]">
           {([them, me] as const).flatMap((seat) => (table.alone && seat !== first ? [] : (["deck", "extra", "grave", "banished"] as const).map((pile) => pileCell(seat, pile))))}
           {slotKeys(board, me, true).map(({ key, slot }) => slotCell(key, slot.name))}
-          {effects.map(({ entry, effect }) => (effect.do === "attack" ? <Strike key={entry.n} n={entry.n} board={board} from={locate(effect.at)} to={effect.to ? locate(effect.to) : { col: (board.columns - 1) / 2, row: entry.by === me ? -0.4 : board.rows - 0.6 }} />
+          {effects.map(({ entry, effect }) => (effect.do === "attack" ? <Strike key={entry.n} from={locate(effect.at)} to={effect.to ? locate(effect.to) : { col: (board.columns - 1) / 2, row: entry.by === me ? -0.4 : board.rows - 0.6 }} />
             : effect.do === "shuffle" ? <Riffle key={entry.n} at={locate(effect.at)} />
-              : readKey(effect.at).pile !== "hand" && <Declared key={entry.n} n={entry.n} kind={effect.do} card={effect.do === "effect" || readKey(effect.at).pile ? entry.ids?.[0] : undefined} style={at(locate(effect.at))} />))}
-          {newTurn && !over && <p key={newTurn.n} aria-hidden className="fx-fade pointer-events-none absolute inset-0 z-20 m-auto h-fit w-fit rounded-xl bg-black/75 px-6 py-3 text-2xl font-bold text-white">{plays && newTurn.by === me && !solo ? "Your turn" : `${names[newTurn.by]}'s turn`}</p>}
+              : readKey(effect.at).pile !== "hand" && <Declared key={entry.n} n={entry.n} kind={effect.do} card={effect.do !== "target" || readKey(effect.at).pile ? entry.ids?.[0] : undefined} style={at(locate(effect.at))} />))}
+          {newTurn && !over && <p key={newTurn.n} aria-hidden className="fx-banner fx-fade pointer-events-none absolute inset-0 z-20 m-auto h-fit w-fit rounded-xl bg-black/75 px-6 py-3 text-2xl font-bold text-white">{plays && newTurn.by === me && !solo ? "Your turn" : `${names[newTurn.by]}'s turn`}</p>}
+          {resolved && <p key={resolved.n} aria-hidden data-fx="resolve" className="fx-banner fx-title pointer-events-none absolute inset-0 z-50 m-auto h-fit w-fit rounded-xl bg-black/75 px-8 py-3 text-4xl font-bold text-white">Resolve!</p>}
           {(table.turn === 0 || !rolled) && !over && (
             <Middle label="Who goes first" className="grid max-w-[90%] gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
               {table.rolls && <DiceRoll rolls={table.rolls} names={names} order={[them, me]} onDone={() => setRolled(true)} />}
@@ -576,7 +579,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
           onOpen={(e, card) => { setLooked(card); if (window.innerWidth < 1024) popup(e.currentTarget.getBoundingClientRect(), card.name, read(card, true)); }}
         />
       )}
-      {ask && !onTable && <Asking key={ask.n} {...reading} ask={ask} me={me} title={askTitle!} placeName={placeName} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} noteOf={noteOf} reads={reads} />}
+      {ask && !onTable && <Asking key={ask.n} {...reading} late={Boolean(resolved && resolved.n > decidedAt)} ask={ask} me={me} title={askTitle!} placeName={placeName} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} noteOf={noteOf} reads={reads} />}
       {table.shown && table.shown.n !== closedShow && !solo && !ruled && !picking && (
         <Shown
           key={table.shown.n}

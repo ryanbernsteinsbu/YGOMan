@@ -24,7 +24,11 @@ const REASON = {
 /** The engine's text for a single Trigger Effect that can be activated. */
 const TRIGGERS = 221n;
 const PHASES = new Map<number, number>([[P.DRAW, 0], [P.STANDBY, 1], [P.MAIN1, 2], [P.BATTLE_START, 3], [P.BATTLE_STEP, 3], [P.DAMAGE, 3], [P.DAMAGE_CAL, 3], [P.BATTLE, 3], [P.MAIN2, 4], [P.END, 5]]);
+/** Going there differs from ending the turn: its player is asked for effects, even if they set not to be. */
+const END = 5;
 const PILES = new Map<number, "deck" | "hand" | "grave" | "banished" | "extra">([[L.DECK, "deck"], [L.HAND, "hand"], [L.GRAVE, "grave"], [L.REMOVED, "banished"], [L.EXTRA, "extra"]]);
+/** The bit in a card's status that says its effects are negated, and the bits of its type that say it has some. */
+const [NEGATED, WITH_EFFECT] = [0x1, 0x2 | 0x4 | 0x20];
 const FACE_DOWN_SET = 201; // "No card or effect can be activated right now", used here only as a guard against empty texts
 const isUp = (position: number) => (position & Pos.FACEUP) !== 0;
 const isTurned = (position: number) => (position & Pos.DEFENSE) !== 0;
@@ -135,7 +139,7 @@ class Play {
     }
     const inPlay = !this.isPile(key);
     const landed: DuelCard = { ...card, by: this.seat(spot.controller), up: isUp(spot.position), turned: inPlay && spot.location === L.MZONE && isTurned(spot.position) };
-    if (!inPlay) { landed.counters = 0; delete landed.stats; }
+    if (!inPlay) { landed.counters = 0; delete landed.stats; delete landed.off; }
     if (key.endsWith(":hand") || key.endsWith(":deck")) landed.up = false;
     const cards = (this.s.zones[key] ??= []);
     if (!inPlay) cards.splice(Math.max(0, this.index(key, spot.sequence, cards.length + 1)), 0, landed);
@@ -309,11 +313,17 @@ class Play {
         this.settle();
         return;
       }
-      case M.CHAIN_SOLVING: this.settle(); return;
+      case M.CHAIN_SOLVING: {
+        const link = this.chain[m.chain_size - 1];
+        this.settle();
+        if (link && !s.solving) this.log(link.by, "resolves %", { ids: [link.id], effect: { do: "resolve" } });
+        s.solving = true;
+        return;
+      }
       case M.CHAIN_SOLVED: this.chain.length = Math.min(this.chain.length, m.chain_size - 1); return;
       case M.CHAIN_NEGATED:
-      case M.CHAIN_DISABLED: { const link = this.chain[m.chain_size - 1]; if (link) this.log(link.by, "has % negated", { ids: [link.id] }); return; }
-      case M.CHAIN_END: this.chain.length = 0; this.settle(); return;
+      case M.CHAIN_DISABLED: { const link = this.chain[m.chain_size - 1]; if (link) { link.off = true; this.log(link.by, "has % negated", { ids: [link.id], effect: { do: "negated", at: link.at } }); } return; }
+      case M.CHAIN_END: this.chain.length = 0; delete s.solving; this.settle(); return;
       case M.BECOME_TARGET: {
         const link = this.chain.at(-1);
         const by = link?.by ?? s.active;
@@ -432,6 +442,7 @@ class Play {
           Object.assign(now, { id, by: seat, up: isUp(c.position!), turned: location === L.MZONE && isTurned(c.position!), counters: Object.values(c.counters ?? {}).reduce((sum, n) => sum + n, 0) });
           const stats = [c.attack !== Math.max(0, printed?.attack ?? 0) ? c.attack! : null, printed?.link_marker || c.defense === Math.max(0, printed?.defense ?? 0) ? null : c.defense!];
           if (location === L.MZONE && now.up && stats.some((x) => x !== null)) now.stats = stats; else delete now.stats;
+          if (now.up && (c.status ?? 0) & NEGATED && (printed?.type ?? 0) & WITH_EFFECT) now.off = true; else delete now.off;
           s.zones[key] = [now];
         });
       }
@@ -482,18 +493,18 @@ class Play {
           ...q.pos_changes.map((c) => this.pick(c, { label: !this.cardAt(c)?.up ? "Flip Summon" : `Change to ${board.positions[Number(!this.cardAt(c)?.turned)]}` })),
           ...q.monster_sets.map((c) => this.pick(c, { label: "Set" })), ...q.spell_sets.map((c) => this.pick(c, { label: "Set" })),
           ...q.activates.map(effect),
-          ...(q.to_bp ? [{ phase: 3 }] : []), ...(q.to_ep ? [{ end: true as const }] : []),
+          ...(q.to_bp ? [{ phase: 3 }] : []), ...(q.to_ep ? [{ phase: END }, { end: true as const }] : []),
         ],
       };
       case M.SELECT_BATTLECMD: return {
         by, kind: "turn", text: "Your move", min: 1, max: 1, picks: [
           ...q.attacks.map((c) => this.pick(c, { label: "Attack" })), ...q.chains.map(effect),
-          ...(q.to_m2 ? [{ phase: 4 }] : []), ...(q.to_ep ? [{ end: true as const }] : []),
+          ...(q.to_m2 ? [{ phase: 4 }] : []), ...(q.to_ep ? [{ phase: END }, { end: true as const }] : []),
         ],
       };
       case M.SELECT_CHAIN: {
         const when = q.forced ? "must" : triggersNow(q) ? "trigger" : "respond";
-        return { ...cards({ must: "Which first?", trigger: "Trigger?", respond: "Respond?" }[when], q.selects.map(effect), 1, 1, q.forced ? undefined : "Pass"), when };
+        return { ...cards({ must: "Which first?", trigger: "Trigger?", respond: this.s.phase === END && !this.chain.length ? "End Phase: activate something?" : "Respond?" }[when], q.selects.map(effect), 1, 1, q.forced ? undefined : "Pass"), when };
       }
       case M.SELECT_EFFECTYN: {
         // A single effect that triggers now. With several, the engine asks with SELECT_CHAIN.
@@ -676,6 +687,8 @@ export const referee: Referee = {
         const answers: string[] = [];
         play.settle();
         if (answer && state.ask?.kind === "turn") play.s.doing = state.ask.picks[answer.picks[0]]?.id ?? null;
+        if (answer && state.ask?.kind === "turn" && state.ask.picks[answer.picks[0]]?.phase === END) play.s.halt = state.turn;
+        else if (answer && !answer.picks.length && state.phase === END && !state.chain?.length) delete play.s.halt;
         let messages = answer ? [] : started;
         let given: { picks: number[]; name?: number } | null = null;
         if (answer) {
@@ -709,7 +722,7 @@ export const referee: Referee = {
           }
           const ask = play.ask(next, game.classic);
           if (!ask) throw new Error(`The duel waits for ${M[next.type]}.`);
-          const auto = next.type === M.ROCK_PAPER_SCISSORS ? [randomInt(3)] : withoutAsking(next, ask, respond[ask.by] !== "nobody" && play.s.quiet?.[ask.by] === play.s.turn ? "off" : respond[ask.by]);
+          const auto = next.type === M.ROCK_PAPER_SCISSORS ? [randomInt(3)] : withoutAsking(next, ask, respond[ask.by] === "nobody" ? "nobody" : play.s.phase === END && play.s.halt === play.s.turn && ask.by === play.s.active ? "on" : play.s.quiet?.[ask.by] === play.s.turn ? "off" : respond[ask.by]);
           if (auto === null) {
             play.states.push(play.done({ ...ask, n: game.answers.length + answers.length + 1 }));
             return { states: play.states, answers };

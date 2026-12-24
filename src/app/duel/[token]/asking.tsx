@@ -109,10 +109,10 @@ export function Chain({ chain, nameOf, cards, names, onLook }: { chain: ChainLin
     <ol aria-label="Chain" className="grid gap-1">
       {chain.map((link, i) => (
         <li key={i}>
-          <button type="button" className={`flex w-full cursor-pointer items-center gap-2 rounded-lg p-1 text-left text-sm hover:bg-accent/15 ${i === chain.length - 1 ? "bg-accent/15" : ""}`} onPointerEnter={() => onLook(link.id)} onFocus={() => onLook(link.id)} onClick={() => onLook(link.id)}>
+          <button type="button" className={`flex w-full cursor-pointer items-center gap-2 rounded-lg p-1 text-left text-sm hover:bg-accent/15 ${link.off ? "opacity-60 grayscale" : ""} ${i === chain.length - 1 ? "bg-accent/15" : ""}`} onPointerEnter={() => onLook(link.id)} onFocus={() => onLook(link.id)} onClick={() => onLook(link.id)}>
             <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-(--on-accent)">{i + 1}</span>
             <span className="w-8 shrink-0"><CardImage cardId={link.id} /></span>
-            <span className="min-w-0"><b>{cards[link.id]?.name ?? "A card"}</b><span className="text-muted"> · {names[link.by]}</span>{link.text && <span className="line-clamp-2 text-xs text-muted">{link.text}</span>}{link.on?.some(nameOf) && <span className="block text-xs"><b className="font-medium text-accent">Targets</b> {link.on.map(nameOf).filter(Boolean).join(", ")}</span>}</span>
+            <span className="min-w-0"><b>{cards[link.id]?.name ?? "A card"}</b><span className="text-muted"> · {names[link.by]}{link.off && " · Negated"}</span>{link.text && <span className="line-clamp-2 text-xs text-muted">{link.text}</span>}{link.on?.some(nameOf) && <span className="block text-xs"><b className="font-medium text-accent">Targets</b> {link.on.map(nameOf).filter(Boolean).join(", ")}</span>}</span>
           </button>
         </li>
       ))}
@@ -121,7 +121,7 @@ export function Chain({ chain, nameOf, cards, names, onLook }: { chain: ChainLin
 }
 
 /** What to decide when it isn't on the table: effects, cards from anywhere, options, or the name of a card. */
-export function Asking({ ask, me, title, placeName, noteOf, reads, picked, onPick, onAnswer, onPoint, onQuiet, ...reading }: {
+export function Asking({ ask, late, me, title, placeName, noteOf, reads, picked, onPick, onAnswer, onPoint, onQuiet, ...reading }: {
   /** Points at a pick, so its card and effect can be shown. */
   onPoint: (index: number | null) => void;
   /** Doesn't activate anything, and isn't asked again this turn. */
@@ -132,7 +132,7 @@ export function Asking({ ask, me, title, placeName, noteOf, reads, picked, onPic
   reads: string | undefined;
   /** Whose side of the table is shown. The place of the other player's cards has another colour. */
   me: Seat;
-  ask: Ask; title: string; placeName: (key: string) => string; picked: number[]; onPick: (index: number) => void; onAnswer: (picks: number[], name?: number) => void;
+  ask: Ask; title: string; /** Waits until the title of a chain was seen. */ late: boolean; placeName: (key: string) => string; picked: number[]; onPick: (index: number) => void; onAnswer: (picks: number[], name?: number) => void;
 } & Reading) {
   const { cards } = reading;
   const { on, window: facts } = useReading(reading);
@@ -176,7 +176,7 @@ export function Asking({ ask, me, title, placeName, noteOf, reads, picked, onPic
             <button className={`relative block w-full cursor-pointer rounded-lg p-1 hover:bg-accent/15 ${mark(i)}`} aria-pressed={has(i)} aria-label={[name, p.label, p.zone && placeName(p.zone)].filter(Boolean).join(", ")} onPointerEnter={(e) => { hovers.onPointerEnter(e); onPoint(i); }} onPointerLeave={(e) => { hovers.onPointerLeave(e); onPoint(null); }} onFocus={() => { hovers.onFocus(); onPoint(i); }} onBlur={() => onPoint(null)} onClick={(e) => { hovers.onClick(e); tap(i); }}>
               <span className="relative block">
                 {p.id ? <CardImage cardId={p.id} /> : <Back className="w-full" />}
-                {Place && <span title={placeName(p.zone!)} className={`absolute right-0.5 bottom-0.5 grid size-7 place-items-center rounded-md border border-line bg-panel/90 ${at.seat === null || at.seat === me ? "" : "text-danger"}`}><Place aria-hidden className="size-4.5" /></span>}
+                {Place && <span title={placeName(p.zone!)} data-place={at.seat === null || at.seat === me ? "mine" : "theirs"} className={`absolute right-0.5 bottom-0.5 grid size-7 place-items-center rounded-md border border-line bg-panel/90 ${at.seat === null || at.seat === me ? "" : "text-danger"}`}><span data-sign={at.pile ?? "field"} className="size-4.5"><Place aria-hidden className="size-full" /></span></span>}
               </span>
               {ask.ordered && picked.includes(i) && <span className="absolute top-0 left-0 grid size-6 place-items-center rounded-full bg-accent text-sm font-bold text-white">{picked.indexOf(i) + 1}</span>}
               <span className={`mt-0.5 block text-center text-[0.65rem] leading-tight empty:hidden ${SOLID}`}>{note && <b className="line-clamp-3">{note}</b>}</span>
@@ -188,7 +188,7 @@ export function Asking({ ask, me, title, placeName, noteOf, reads, picked, onPic
   );
 
   return <>
-    <Floating kind="ask" label={title} className={`fx-window flex max-h-[65dvh] flex-col gap-1.5 rounded-xl border-2 border-accent p-2 shadow-2xl sm:max-w-xl ${SHEER}`}>
+    <Floating kind="ask" label={title} className={`fx-window ${late ? "[animation-delay:1.1s]" : ""} flex max-h-[65dvh] flex-col gap-1.5 rounded-xl border-2 border-accent p-2 shadow-2xl sm:max-w-xl ${SHEER}`}>
       <header className="flex items-center gap-2 text-sm max-sm:flex-wrap">
         <Grip />
         <h2 className={`min-w-0 font-semibold max-sm:max-w-[calc(100%-9rem)] ${SOLID}`}>{title}</h2>

@@ -45,9 +45,11 @@ export interface DuelCard {
   counters: number;
   /** Changed stats, in the board's order. null is what the card says. */
   stats?: (number | null)[];
+  /** Its effects are negated. */
+  off?: true;
 }
 /** Something to see or hear once, when its line arrives. `at` and `to` are places. */
-export type Effect = { do: "target"; at: string; uids: number[] } | { do: "effect" | "shuffle"; at: string } | { do: "attack"; at: string; to: string | null } | { do: "draw" | "activate" | "show" | "thinking" | "ok" };
+export type Effect = { do: "target"; at: string; uids: number[] } | { do: "effect" | "shuffle" | "negated"; at: string } | { do: "attack"; at: string; to: string | null } | { do: "draw" | "activate" | "show" | "resolve" | "thinking" | "ok" };
 
 export interface LogEntry {
   n: number;
@@ -127,6 +129,7 @@ export interface ChainLink {
   by: Seat; id: number; at: string; text?: string; nth?: number | null;
   /** The cards it targets. Only their numbers on the table, so a set card stays a secret. */
   on?: number[];
+  off?: true;
 }
 /** Which picks, in order, or the id of the named card. */
 export interface AskAnswer { n: number; picks: number[]; name?: number }
@@ -165,8 +168,12 @@ export interface DuelState {
   ruled?: true;
   ask?: Ask | null;
   chain?: ChainLink[];
+  /** The chain began to resolve. */
+  solving?: true;
   /** The turn in which each player doesn't want to be asked for responses any more. */
   quiet?: [number, number];
+  /** The turn in which the active player wants to be asked in the End Phase, whatever they set. */
+  halt?: number;
   /** The card its player chose to do something with, until that is done. */
   doing?: number | null;
   /** Cards that already lie under one that isn't in play yet, by its uid. */
@@ -576,10 +583,10 @@ const mayKnow = (only: LogEntry["only"], seats: Seat[]) => only === undefined ||
 export function duelView(s: DuelState, seats: Seat[], after: number) {
   const zones = Object.fromEntries(Object.entries(s.zones).map(([key, cards]) => {
     const { pile } = readKey(key);
-    const seen = cards.flatMap(({ uid, id, by, up, turned, counters, stats, token }, index): SeenCard[] => {
+    const seen = cards.flatMap(({ uid, id, by, up, turned, counters, stats, token, off }, index): SeenCard[] => {
       const visible = canSee(s, key, index, null) || seats.some((seat) => canSee(s, key, index, seat));
       // Of cards hidden in these piles, only the number is known.
-      return !visible && (pile === "deck" || pile === "extra") ? [] : [{ uid, id: visible ? id : null, by, up, turned, counters, stats, token }];
+      return !visible && (pile === "deck" || pile === "extra") ? [] : [{ uid, id: visible ? id : null, by, up, turned, counters, stats, token, off }];
     });
     return [key, { count: cards.length, cards: seen }];
   }));

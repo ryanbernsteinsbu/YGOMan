@@ -83,6 +83,47 @@ html[data-theme="fantasy"] {
   .ring-4:is([class*="ffd34d"]) { --light: 255 205 90; }
   .ring-4:is([class*="e5281b"]) { --light: 235 60 40; }
 
+  /* Signs that aren't on buttons are cast in iron, instead of the drawn ones. */
+  [data-sign] { background: var(--sign) center / contain no-repeat; border-radius: 0; box-shadow: none; & > * { visibility: hidden; } }
+  span[data-sign]:is(.fx-declare) { width: calc(var(--cw) * 1.1); height: calc(var(--cw) * 1.1); filter: drop-shadow(0 2px 3px #000) drop-shadow(0 0 0.7rem var(--shine, transparent)); }
+  [data-sign="rune"] { --sign: url("./fantasy/signs/rune.webp"); --shine: rgb(190 215 255 / 0.9); }
+  [data-sign="swords"] { --sign: url("./fantasy/signs/swords.webp"); --shine: rgb(215 45 30 / 0.95); }
+  [data-sign="broken"] { --sign: url("./fantasy/signs/broken.webp"); --shine: rgb(0 0 0 / 0.9); }
+  [data-sign="target"] { --sign: url("./fantasy/signs/target.webp"); background-size: 100% 100%; }
+  [data-sign="hourglass"] { --sign: url("./fantasy/signs/hourglass.webp"); }
+  [data-sign="thumb"] { --sign: url("./fantasy/signs/thumb.webp"); }
+  [data-sign="hand"] { --sign: url("./fantasy/signs/hand.webp"); }
+  [data-sign="deck"] { --sign: url("./fantasy/signs/deck.webp"); }
+  [data-sign="extra"] { --sign: url("./fantasy/signs/extra.webp"); }
+  [data-sign="grave"] { --sign: url("./fantasy/signs/grave.webp"); }
+  [data-sign="banished"] { --sign: url("./fantasy/signs/banished.webp"); }
+  [data-sign="field"] { --sign: url("./fantasy/signs/field.webp"); }
+  [data-place] { border: 1px solid #7d848e; border-radius: 0; background: rgb(8 8 9 / 0.92); width: 1.95rem; height: 1.95rem; box-shadow: 0 0 5px #000; & > [data-sign] { width: 1.7rem; height: 1.7rem; } }
+  [data-place="theirs"] { border-color: #9a3a30; background: #3a0f0b; }
+  .fx-ring { border-color: rgb(200 218 250); background: rgb(190 212 255 / 0.22); }
+  [data-fx="effect"] > .fx-declare:not([data-sign]) { box-shadow: 0 0 2rem 0.4rem rgb(180 205 255 / 0.85); }
+  [title^="Chain Link"], [title="Counters"] { border: 0; width: 2.1rem; height: 2.1rem; color: #eceff3; text-shadow: 0 0 3px #000, 0 1px 0 #000; box-shadow: none; background: url("./fantasy/socket.webp") center / 100% 100%, radial-gradient(circle, #17181b 58%, transparent 60%); }
+
+  .fx-attack { --arrow: url("./fantasy/spear.webp"); --trail: rgb(130 18 12 / 0.85); }
+
+  /* The pointer is a gauntlet, and glows over what can be clicked. */
+  --point: url("./fantasy/gauntlet-1x.png") 3 4, default;
+  --press: url("./fantasy/gauntlet-lit-1x.png") 3 4, pointer;
+  @supports (cursor: image-set(url("./fantasy/gauntlet-1x.png") 1x) 3 4, default) {
+    --point: image-set(url("./fantasy/gauntlet-1x.png") 1x, url("./fantasy/gauntlet-2x.png") 2x) 3 4, default;
+    --press: image-set(url("./fantasy/gauntlet-lit-1x.png") 1x, url("./fantasy/gauntlet-lit-2x.png") 2x) 3 4, pointer;
+  }
+  &, button, label, select, summary, .cursor-default { cursor: var(--point); }
+  :is(a[href], button:not(:disabled), select:not(:disabled), summary, label:has(input:not(:disabled)), input:is([type="checkbox"], [type="radio"], [type="range"]), .cursor-pointer):not(.cursor-grab, .cursor-col-resize, .cursor-default) { cursor: var(--press); }
+
+  /* Words over the table: carved steel under a crest. */
+  .fx-banner {
+    border-radius: 0; padding: 0.9rem 4.5rem 1rem; font-family: var(--font-carved), serif; font-weight: 400; color: #e4e8ee; text-shadow: 0 1px 0 #fff4, 0 2px 0 #000, 0 0 14px rgb(190 210 250 / 0.8), 0 3px 10px #000;
+    background: linear-gradient(90deg, transparent, rgb(4 4 5 / 0.9) 22% 78%, transparent);
+    &::before, &::after { content: ""; position: absolute; left: 50%; translate: -50%; width: 212px; height: 42px; background: url("./fantasy/peak.webp") 0 0 / 100% 100%; }
+    &::before { bottom: calc(100% - 9px); } &::after { top: calc(100% - 9px); rotate: 180deg; }
+  }
+
   /* Fields are carved into stone. */
   .field, .filter { border-color: transparent; border-radius: 0; background: rgb(0 0 0 / 0.6); border-image: url("./fantasy/niche.webp") 60 / 14px / 1px stretch; box-shadow: inset 0 3px 8px #000; }
 

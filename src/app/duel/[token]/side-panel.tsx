@@ -6,8 +6,8 @@ import type { Cards } from "@/core/deck-rules";
 import type { SeenEntry } from "@/core/duel-rules";
 
 /** What a player says without words. Thinking stays until they are done, and each OK shows once. */
-export const Signal = ({ thinking, ok }: { thinking: boolean; ok: number | null }) => (thinking ? <Hourglass aria-label="Thinking" className="size-10 shrink-0 animate-pulse text-[#d08700]" />
-  : ok !== null && <ThumbsUp key={ok} aria-label="OK" className="fx-ok h-10 shrink-0 text-[#1f9d4c]" />);
+export const Signal = ({ thinking, ok }: { thinking: boolean; ok: number | null }) => (thinking ? <span role="img" aria-label="Thinking" data-sign="hourglass" className="size-10 shrink-0 animate-pulse text-[#d08700]"><Hourglass className="size-full" /></span>
+  : ok !== null && <span key={ok} role="img" aria-label="OK" data-sign="thumb" className="fx-ok h-10 shrink-0 text-[#1f9d4c]"><ThumbsUp className="size-full" /></span>);
 
 /** Shows for a moment by how much life points changed. */
 export function LifeChange({ life }: { life: number }) {
@@ -68,7 +68,7 @@ export function Log({ log, names, cards, canTalk, newAfter = Infinity, onLook, o
   return (
     <section aria-label="Log and chat" className="panel flex min-h-0 flex-1 flex-col p-2.5 max-lg:h-80 max-lg:flex-none">
       <div ref={list} role="log" className="grid min-h-0 flex-1 content-start gap-1 overflow-y-auto text-[0.8rem] leading-snug">
-        {log.filter((entry, i) => entry.effect?.do !== "shuffle" || entry.text !== log[i + 1]?.text || entry.by !== log[i + 1].by).map((entry) => <div key={entry.n} className={entry.n > newAfter ? "border-l-2 border-accent pl-1.5" : ""}><Line entry={entry} names={names} cards={cards} onLook={onLook} /></div>)}
+        {log.filter((entry, i) => entry.effect?.do !== "resolve" && (entry.effect?.do !== "shuffle" || entry.text !== log[i + 1]?.text || entry.by !== log[i + 1].by)).map((entry) => <div key={entry.n} className={entry.n > newAfter ? "border-l-2 border-accent pl-1.5" : ""}><Line entry={entry} names={names} cards={cards} onLook={onLook} /></div>)}
       </div>
       {canTalk && (
         <form className="mt-2 flex gap-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onSay(text); setText(""); } }}>

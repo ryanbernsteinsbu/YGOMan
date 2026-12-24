@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { expect, test } from "vitest";
-import { addsUp, type AskPick, boardFor, type DuelState, duelView, keyOf, playDuel, type Seat, seenBy, startDuel } from "@/core/duel-rules";
+import { addsUp, type AskPick, boardFor, type DuelState, duelView, keyOf, playDuel, type Respond, type Seat, seenBy, startDuel } from "@/core/duel-rules";
 import type { RuledGame, RuleLibrary } from "@/games/types";
 import { board } from "@/games/ygo/duel";
 import { OcgCoreInternal } from "ocgcore-wasm";
@@ -40,8 +40,9 @@ async function duel(mine: string[], theirs: string[], { classic = false, extra =
   };
   const d = {
     s, game, log: [] as string[],
+    respond: ["on", "on"] as [Respond, Respond],
     async go(picks: number[] | null) {
-      const { states, answers } = await referee.play(game, d.s, picks && { n: d.s.ask!.n, picks }, ["on", "on"], library);
+      const { states, answers } = await referee.play(game, d.s, picks && { n: d.s.ask!.n, picks }, d.respond, library);
       const before = d.s.logged;
       game.answers.push(...answers);
       d.s = states.at(-1)!;
@@ -101,7 +102,7 @@ async function duel(mine: string[], theirs: string[], { classic = false, extra =
 test("modern first turn: five cards, no draw, no Battle Phase, one Normal Summon", async () => {
   const d = await duel(["Gemini Elf", "Alexandrite Dragon"], []);
   expect(d.at(0, "hand")).toHaveLength(5);
-  expect(d.phases).toEqual(["end"]);
+  expect(d.phases).toEqual([5, "end"]);
   await d.act(0, "Normal Summon", "Gemini Elf");
   await d.settle();
   expect(d.can(0, "Alexandrite Dragon")).toEqual([]);
@@ -109,13 +110,13 @@ test("modern first turn: five cards, no draw, no Battle Phase, one Normal Summon
   await d.end();
   expect(d.s).toMatchObject({ turn: 2, active: 1, phase: 2 });
   expect(d.at(1, "hand")).toHaveLength(6);
-  expect(d.phases).toEqual([3, "end"]);
+  expect(d.phases).toEqual([3, 5, "end"]);
 });
 
 test("Master Rule 1 first turn: six cards and still no attack", async () => {
   const d = await duel(["Gemini Elf"], [], { classic: true });
   expect(d.at(0, "hand")).toHaveLength(6);
-  expect(d.phases).toEqual(["end"]);
+  expect(d.phases).toEqual([5, "end"]);
 });
 
 test("high-level monsters need their Tributes", async () => {
@@ -393,6 +394,41 @@ test("a question to respond names the effects, and a player can stop being asked
 
   // What happened is told without cards this player may not know.
   expect(seenBy({ by: 1, text: "draws %", ids: [5], only: 1 }, [0])).toEqual({ by: 1, text: "draws %", count: 1 });
+});
+
+test("going to the End Phase asks its player for effects, and ending the turn does as they set", async () => {
+  const start = async () => { const d = await duel(["Scapegoat"], []); d.respond = ["off", "off"]; return d; };
+  const d = await start();
+  await d.go([d.find((p) => p.phase === 5)]);
+  expect(d.s).toMatchObject({ turn: 1, phase: 5, ask: { by: 0, when: "respond", text: "End Phase: activate something?" } });
+  await d.pick(0, "Scapegoat");
+  while (d.s.ask?.kind === "zones" || d.s.ask?.text === "Battle position") await d.go([0]);
+  expect(d.monsters(0)).toHaveLength(4);
+  expect(d.s.turn).toBe(2);
+
+  const passed = await start();
+  await passed.go([passed.find((p) => p.phase === 5)]); await passed.go([]);
+  expect(passed.s.turn).toBe(2); // asked only once
+
+  const ended = await start();
+  await ended.go([ended.find((p) => p.end === true)]);
+  expect(ended.s.turn).toBe(2);
+});
+
+test("a chain says once that it resolves, and negated cards are marked for as long as they are", async () => {
+  const d = await duel(["Effect Veiler", "Ash Blossom & Joyous Spring"], ["Exiled Force", "Pot of Greed"]);
+  await d.end();
+  await d.act(1, "Normal Summon", "Exiled Force"); await d.until(0, "Effect Veiler"); await d.pick(0, "Effect Veiler");
+  if (d.s.ask?.by === 0 && d.s.ask.kind === "cards" && !d.s.ask.none) await d.pick(0, "Exiled Force");
+  await d.settle();
+  const force = () => duelView(d.s, [], 0).zones[Object.keys(d.s.zones).find((key) => d.s.zones[key][0]?.id === idOf("Exiled Force"))!].cards[0];
+  expect(force().off).toBe(true);
+  const from = d.s.logged;
+  await d.act(1, "Activate", "Pot of Greed"); await d.until(0, "Ash Blossom & Joyous Spring"); await d.pick(0, "Ash Blossom & Joyous Spring"); await d.settle();
+  const effects = d.s.log.filter((e) => e.n > from).flatMap((e) => (e.effect && ["resolve", "negated"].includes(e.effect.do) ? [[e.effect.do, nameOf(e.ids?.[0])]] : []));
+  expect(effects).toEqual([["resolve", "Ash Blossom & Joyous Spring"], ["negated", "Pot of Greed"]]);
+  await d.end();
+  expect(force().off).toBeUndefined();
 });
 
 test("the chain tells what an effect targets, and a set card stays a secret", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { Swords, Zap } from "lucide-react";
+import { Ban, Swords, Zap } from "lucide-react";
 import type { CSSProperties, DragEvent, MouseEvent, ReactNode } from "react";
 import { CardImage } from "@/components/card-image";
 import type { Cards } from "@/core/deck-rules";
@@ -45,13 +45,13 @@ function Stats({ card, cards, board }: { card: SeenCard; cards: Cards; board: Du
 }
 
 const RED = "#c22a20", BLUE = "#1d6fd1";
-/** A large sign for something that just happened. */
-const Sign = ({ color, className = "", children }: { color: string; className?: string; children: ReactNode }) => (
-  <span className={`grid size-[calc(var(--cw)*0.8)] place-items-center rounded-full text-white shadow-lg [&>svg]:size-3/5 ${className}`} style={{ background: color }}>{children}</span>
+/** A large sign for something that just happened. A theme can have its own picture for `data-sign`. */
+const Sign = ({ sign, color, className = "", children }: { sign: string; color: string; className?: string; children: ReactNode }) => (
+  <span data-sign={sign} className={`grid size-[calc(var(--cw)*0.8)] place-items-center rounded-full text-white shadow-lg bg-(--tone) [&>svg]:size-3/5 ${className}`} style={{ "--tone": color } as CSSProperties}>{children}</span>
 );
 /** Goes around a card that is targeted, so the card itself stays in sight. `n` changes each time it is targeted. */
 const Target = ({ n }: { n: number }) => (
-  <svg key={n} aria-hidden data-fx="target" viewBox="-6 -6 71 98" preserveAspectRatio="none" fill="none" className="fx-target pointer-events-none absolute -inset-[7%] z-40 h-[114%] w-[114%] drop-shadow-[0_0_0.5rem_#ff3b2f]">
+  <svg key={n} aria-hidden data-fx="target" data-sign="target" viewBox="-6 -6 71 98" preserveAspectRatio="none" fill="none" className="fx-target pointer-events-none absolute -inset-[7%] z-40 h-[114%] w-[114%] drop-shadow-[0_0_0.5rem_#ff3b2f]">
     <rect width="59" height="86" rx="3" stroke={RED} strokeWidth="3" />
     <path d="M0 22V0H20M39 0H59V22M59 64V86H39M20 86H0V64" stroke="#fff" strokeWidth="9" />
     <path d="M0 22V0H20M39 0H59V22M59 64V86H39M20 86H0V64" stroke={RED} strokeWidth="6" />
@@ -77,14 +77,14 @@ export function FieldCard({ card, materials, cards, board, draggable, onOpen, on
   return (
     <button
       type="button" data-uid={card.uid} draggable={draggable} className="relative isolate grid size-full cursor-pointer place-items-center rounded-lg"
-      aria-label={`${nameOf(card, cards)}${card.turned ? `, ${board.positions[1]}` : ""}${materials.length ? `, ${materials.length} materials` : ""}${mine ? "" : ", your opponent's"}${marked(mark)}`}
+      aria-label={`${nameOf(card, cards)}${card.turned ? `, ${board.positions[1]}` : ""}${card.off ? ", negated" : ""}${materials.length ? `, ${materials.length} materials` : ""}${mine ? "" : ", your opponent's"}${marked(mark)}`}
       onClick={onOpen} onPointerEnter={onLook} onFocus={onLook} onDragStart={onDragStart}
     >
       {materials.slice(0, 4).map((m, i) => (
         <span key={m.uid} className="absolute w-(--cw)" style={{ transform: `translate(${(i + 1) * 7}%, ${(i + 1) * -2}%)`, zIndex: -i - 1 }}>{face(m)}</span>
       ))}
       <span className={`relative block w-(--cw) shadow-md transition-transform ${card.turned ? "rotate-90 max-lg:scale-75" : ""} ${mark ? MARKS[mark] : ""}`}>
-        {face(card, !card.up)}
+        <span className={card.off ? "block brightness-60 grayscale" : "block"}>{face(card, !card.up)}</span>
         {/* Only its controller is sent the face of a set card, so they can tell theirs apart. Turned cards are shrunk to fit on small screens, but this picture isn't. */}
         {!card.up && card.id !== null && <CardImage cardId={card.id} className={`absolute! top-1/2 left-1/2 w-[calc(var(--cw)*0.7)] -translate-1/2 lg:w-[calc(var(--cw)*0.9)] opacity-85 ${card.turned ? "max-lg:scale-[1.333]" : ""}`} />}
         {target && <Target n={target} />}
@@ -114,12 +114,13 @@ export function stack(count: number): CSSProperties {
 interface Place { col: number; row: number }
 const cell = (at: Place) => ({ gridColumn: at.col + 1, gridRow: at.row + 1 });
 
-/** A declared effect over the place where the card is, or a target that can't be framed where it lies, such as one in a pile. */
-export const Declared = ({ n, kind, card, style, className = "" }: { n: number; kind: "effect" | "target"; card?: number; style?: CSSProperties; className?: string }) => (
-  <div aria-hidden data-fx={kind === "effect" ? kind : undefined} style={style} className={`pointer-events-none z-40 grid place-items-center *:col-start-1 *:row-start-1 ${className}`}>
+/** A declared or negated effect over the place where the card is, or a target that can't be framed where it lies, such as one in a pile. */
+export const Declared = ({ n, kind, card, style, className = "" }: { n: number; kind: "effect" | "target" | "negated"; card?: number; style?: CSSProperties; className?: string }) => (
+  <div aria-hidden data-fx={kind === "target" ? undefined : kind} style={style} className={`pointer-events-none z-40 grid place-items-center *:col-start-1 *:row-start-1 ${className}`}>
     {kind === "effect" && <span className="fx-ring aspect-square w-(--cw) rounded-full border-4 border-[#3b9cff] bg-[#3b9cff]/25" />}
-    {card !== undefined && <span className={`${kind === "effect" ? "fx-declare shadow-[0_0_2rem_0.4rem_#3b9cff]" : "fx-target"} relative w-(--cw) rounded-[4%]`}><CardImage cardId={card} sizes={SMALL} />{kind === "target" && <Target n={n} />}</span>}
-    {kind === "effect" && <Sign color={BLUE} className="fx-declare"><Zap /></Sign>}
+    {card !== undefined && <span className={`${kind === "effect" ? "fx-declare shadow-[0_0_2rem_0.4rem_#3b9cff]" : kind === "negated" ? "fx-declare grayscale" : "fx-target"} relative w-(--cw) rounded-[4%]`}><CardImage cardId={card} sizes={SMALL} />{kind === "target" && <Target n={n} />}</span>}
+    {kind === "effect" && <Sign sign="rune" color={BLUE} className="fx-declare"><Zap /></Sign>}
+    {kind === "negated" && <Sign sign="broken" color="#4a4a4f" className="fx-declare"><Ban /></Sign>}
   </div>
 );
 
@@ -130,15 +131,16 @@ export const Riffle = ({ at }: { at: Place }) => (
   </div>
 );
 
-/** An attack, from one place to another. Attacks on a player go beyond the edge of the board. */
-export function Strike({ n, board, from, to }: { n: number; board: DuelBoard; from: Place; to: Place }) {
-  return (
-    <>
-      <svg aria-hidden data-fx="attack" className="fx-fade pointer-events-none absolute inset-0 z-20 size-full" viewBox={`0 0 ${board.columns * 100} ${board.rows * 100}`} preserveAspectRatio="none">
-        <defs><marker id={`head-${n}`} viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0382c" /></marker></defs>
-        <line x1={from.col * 100 + 50} y1={from.row * 100 + 50} x2={to.col * 100 + 50} y2={to.row * 100 + 50} stroke="#e0382c" strokeWidth="9" strokeLinecap="round" opacity="0.85" markerEnd={`url(#head-${n})`} />
-      </svg>
-      <span aria-hidden style={{ ...cell(from), "--dx": `calc(var(--w) * ${to.col - from.col})`, "--dy": `calc(var(--h) * ${to.row - from.row})` } as CSSProperties} className="fx-strike pointer-events-none z-30 grid place-items-center"><Sign color={RED}><Swords /></Sign></span>
-    </>
-  );
-}
+/** An attack, from one place to another: an arrow in three dimensions that draws back, flies and sticks. Attacks on a player go beyond the edge of the board. */
+export const Strike = ({ from, to }: { from: Place; to: Place }) => (
+  <>
+    <span aria-hidden style={cell(from)} className="pointer-events-none z-20 grid place-items-center"><Sign sign="swords" color={RED} className="fx-declare"><Swords /></Sign></span>
+    <div aria-hidden data-fx="attack" className="fx-attack" style={{ "--x": from.col + 0.5, "--y": from.row + 0.5, "--dx": to.col - from.col, "--dy": to.row - from.row } as CSSProperties}>
+      <span className="fx-path">
+        <i className="fx-trail" />
+        <i className="fx-hit" />
+        <i className="fx-spear" />
+      </span>
+    </div>
+  </>
+);
