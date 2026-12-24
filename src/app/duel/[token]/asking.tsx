@@ -1,13 +1,13 @@
 "use client";
 
-import { BellOff, Check, Eye, EyeOff, X } from "lucide-react";
+import { Ban, BellOff, Check, Eye, EyeOff, Hand, Layers, LayoutGrid, type LucideIcon, Skull, WalletCards, X } from "lucide-react";
 import { type PointerEvent, type ReactNode, type SyntheticEvent, useEffect, useRef, useState } from "react";
 import { HoverWindow } from "@/app/(app)/decks/[id]/card-tile";
 import { useHover } from "@/app/(app)/decks/[id]/use-hover";
 import { CardImage } from "@/components/card-image";
 import { CardSearch } from "@/components/card-search";
 import type { Cards } from "@/core/deck-rules";
-import { addsUp, type Ask, type ChainLink, totalsOf } from "@/core/duel-rules";
+import { addsUp, type Ask, type ChainLink, firstAlike, type Pile, readKey, type Seat, totalsOf } from "@/core/duel-rules";
 import { Floating, Grip } from "./floating";
 import { Back } from "./tiles";
 
@@ -15,6 +15,8 @@ import { Back } from "./tiles";
 const SHEER = "bg-panel/60";
 /** For words in it, which cards behind them would make hard to read. */
 const SOLID = "rounded bg-panel/85 px-1";
+/** Where a card is. */
+export const PLACE_ICONS: Record<Pile | "field", LucideIcon> = { hand: Hand, deck: WalletCards, extra: Layers, grave: Skull, banished: Ban, field: LayoutGrid };
 /** The card a question is about. An option can name another one than the effect it comes from. */
 export const aboutOf = (ask: Ask) => (ask.kind === "options" ? ask.picks[0]?.id : undefined) ?? ask.source;
 
@@ -119,7 +121,7 @@ export function Chain({ chain, nameOf, cards, names, onLook }: { chain: ChainLin
 }
 
 /** What to decide when it isn't on the table: effects, cards from anywhere, options, or the name of a card. */
-export function Asking({ ask, title, placeName, noteOf, reads, picked, onPick, onAnswer, onPoint, onQuiet, ...reading }: {
+export function Asking({ ask, me, title, placeName, noteOf, reads, picked, onPick, onAnswer, onPoint, onQuiet, ...reading }: {
   /** Points at a pick, so its card and effect can be shown. */
   onPoint: (index: number | null) => void;
   /** Doesn't activate anything, and isn't asked again this turn. */
@@ -128,6 +130,8 @@ export function Asking({ ask, title, placeName, noteOf, reads, picked, onPick, o
   noteOf: (index: number) => string | undefined;
   /** The text to read for this question. Large screens have it beside the table. */
   reads: string | undefined;
+  /** Whose side of the table is shown. The place of the other player's cards has another colour. */
+  me: Seat;
   ask: Ask; title: string; placeName: (key: string) => string; picked: number[]; onPick: (index: number) => void; onAnswer: (picks: number[], name?: number) => void;
 } & Reading) {
   const { cards } = reading;
@@ -142,7 +146,10 @@ export function Asking({ ask, title, placeName, noteOf, reads, picked, onPick, o
     setHeld(i);
   };
   const wanted = filter.trim().toLowerCase();
-  const mark = (i: number) => (ask.picks[i].chosen || picked.includes(i) || held === i ? "bg-accent/25 ring-3 ring-accent" : "");
+  const alike = firstAlike(ask);
+  const shown = alike.filter((first, i) => first === i);
+  const has = (i: number) => ask.picks[i].chosen || picked.some((p) => alike[p] === i);
+  const mark = (i: number) => (has(i) || held === i ? "bg-accent/25 ring-3 ring-accent" : "");
   /** Where all the cards are, if that is one place: then it is said once. */
   const place = ask.kind === "cards" && !ask.when && ask.picks.length > 1 && ask.picks.every((p) => p.zone && p.zone === ask.picks[0].zone) ? placeName(ask.picks[0].zone!) : null;
   const about = aboutOf(ask);
@@ -150,23 +157,29 @@ export function Asking({ ask, title, placeName, noteOf, reads, picked, onPick, o
   let body: ReactNode;
   if (ask.kind === "name") body = <div className="w-[min(28rem,90vw)] overflow-y-auto p-1"><CardSearch autoFocus onPick={(hit) => onAnswer([], hit.cardId)} /></div>;
   else if (ask.kind === "options") body = (
-    <div className="flex min-h-0 flex-wrap justify-center gap-1.5 overflow-y-auto p-1">
-      {about !== undefined && <div className="flex w-full justify-center"><Source id={about} cards={cards} on={on} className="w-24" /></div>}
-      {ask.picks.map((p, i) => <button key={i} className={`${p.label === "Yes" ? "btn-main" : "btn"} min-h-9! text-left ${mark(i)}`} aria-pressed={several ? picked.includes(i) : undefined} onClick={() => onPick(i)}>{p.label}</button>)}
+    <div className="grid min-h-0 justify-items-center gap-1.5 overflow-y-auto p-1">
+      {about !== undefined && <Source id={about} cards={cards} on={on} className="w-24" />}
+      <div className="flex flex-wrap justify-center gap-1.5">{ask.picks.map((p, i) => <button key={i} className={`${p.label === "Yes" ? "btn-main" : "btn"} min-h-9! text-left ${mark(i)}`} aria-pressed={several ? picked.includes(i) : undefined} onClick={() => onPick(i)}>{p.label}</button>)}</div>
     </div>
   );
   else body = (
     <ul className="flex min-h-0 flex-wrap content-center-safe justify-center gap-1 overflow-y-auto p-2">
-      {ask.picks.map((p, i) => {
+      {shown.map((i) => {
+        const p = ask.picks[i];
+        const at = p.zone && !place ? readKey(p.zone) : null;
+        const Place = at && PLACE_ICONS[at.pile ?? "field"];
         const name = p.id ? cards[p.id]?.name : "Face-down card";
         const note = ask.when ? noteOf(i) : p.label;
         const hovers = on(p.id);
         return !wanted || name?.toLowerCase().includes(wanted) ? (
           <li key={i} className={ask.when ? "w-24" : "w-20"}>
-            <button className={`relative block w-full cursor-pointer rounded-lg p-1 hover:bg-accent/15 ${mark(i)}`} aria-pressed={p.chosen || picked.includes(i)} aria-label={[name, p.label, p.zone && placeName(p.zone)].filter(Boolean).join(", ")} onPointerEnter={(e) => { hovers.onPointerEnter(e); onPoint(i); }} onPointerLeave={(e) => { hovers.onPointerLeave(e); onPoint(null); }} onFocus={() => { hovers.onFocus(); onPoint(i); }} onBlur={() => onPoint(null)} onClick={(e) => { hovers.onClick(e); tap(i); }}>
-              {p.id ? <CardImage cardId={p.id} /> : <Back className="w-full" />}
+            <button className={`relative block w-full cursor-pointer rounded-lg p-1 hover:bg-accent/15 ${mark(i)}`} aria-pressed={has(i)} aria-label={[name, p.label, p.zone && placeName(p.zone)].filter(Boolean).join(", ")} onPointerEnter={(e) => { hovers.onPointerEnter(e); onPoint(i); }} onPointerLeave={(e) => { hovers.onPointerLeave(e); onPoint(null); }} onFocus={() => { hovers.onFocus(); onPoint(i); }} onBlur={() => onPoint(null)} onClick={(e) => { hovers.onClick(e); tap(i); }}>
+              <span className="relative block">
+                {p.id ? <CardImage cardId={p.id} /> : <Back className="w-full" />}
+                {Place && <span title={placeName(p.zone!)} className={`absolute right-0.5 bottom-0.5 grid size-7 place-items-center rounded-md border border-line bg-panel/90 ${at.seat === null || at.seat === me ? "" : "text-danger"}`}><Place aria-hidden className="size-4.5" /></span>}
+              </span>
               {ask.ordered && picked.includes(i) && <span className="absolute top-0 left-0 grid size-6 place-items-center rounded-full bg-accent text-sm font-bold text-white">{picked.indexOf(i) + 1}</span>}
-              <span className={`mt-0.5 block text-center text-[0.65rem] leading-tight empty:hidden ${SOLID}`}>{note && <b className="line-clamp-3">{note}</b>}{p.zone && !place && <span className="block first-letter:uppercase">{placeName(p.zone)}</span>}</span>
+              <span className={`mt-0.5 block text-center text-[0.65rem] leading-tight empty:hidden ${SOLID}`}>{note && <b className="line-clamp-3">{note}</b>}</span>
             </button>
           </li>
         ) : null;
@@ -181,7 +194,7 @@ export function Asking({ ask, title, placeName, noteOf, reads, picked, onPick, o
         <h2 className={`min-w-0 font-semibold max-sm:max-w-[calc(100%-9rem)] ${SOLID}`}>{title}</h2>
         {about !== undefined && ask.kind !== "options" && <Source id={about} cards={cards} on={on} className="w-10 max-sm:order-last lg:hidden" />}
         {place && <span className="shrink-0 rounded bg-line px-1.5 text-xs first-letter:uppercase max-sm:order-last">{place}</span>}
-        {ask.kind === "cards" && ask.picks.length > 12 && !small && <input aria-label="Find a card" placeholder="Find a card" className="filter w-32 min-w-0 max-sm:order-last" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+        {ask.kind === "cards" && shown.length > 12 && !small && <input aria-label="Find a card" placeholder="Find a card" className="filter w-32 min-w-0 max-sm:order-last" value={filter} onChange={(e) => setFilter(e.target.value)} />}
         <button className="chip ml-auto shrink-0" aria-expanded={!small} title={small ? "Show the choices" : "Hide the choices to see the table"} onClick={() => setSmall(!small)}>{small ? <Eye /> : <EyeOff />}{small ? "Show" : "Hide"}</button>
       </header>
       <div className={`flex min-h-0 gap-2 ${ask.when ? "" : "flex-col"}`}>

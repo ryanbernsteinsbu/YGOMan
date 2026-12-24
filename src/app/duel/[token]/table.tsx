@@ -12,9 +12,9 @@ import { CopyLink } from "@/components/copy-link";
 import { ThemeButton } from "@/components/theme-button";
 import { useStoredFlag } from "@/components/use-stored-flag";
 import type { DeckCard } from "@/core/deck-rules";
-import { type AskPick, type DuelMove, eraOf, isOver, keyOf, other, RESPOND, type Pile, readKey, type Seat, type SeenCard, slotKeys, type TableView } from "@/core/duel-rules";
+import { type AskPick, type DuelMove, eraOf, firstAlike, isOver, keyOf, other, RESPOND, type Pile, readKey, type Seat, type SeenCard, slotKeys, type TableView } from "@/core/duel-rules";
 import type { DuelBoard, DuelPlay } from "@/games/types";
-import { aboutOf, AskBar, Asking, Chain } from "./asking";
+import { aboutOf, AskBar, Asking, Chain, PLACE_ICONS } from "./asking";
 import type { Option } from "./duel-room";
 import { DiceRoll } from "./dice";
 import { findEffect } from "./effect-text";
@@ -33,7 +33,7 @@ interface Pop { n: number; at: DOMRect; title: string; node: ReactNode }
 type Send = Extract<DuelMove, { do: "move" }>;
 
 const PLAY_ICONS: Record<DuelPlay["icon"], LucideIcon> = { summon: ArrowBigUp, attack: Sword, defense: Shield, set: ArrowBigDown, stack: Layers2, link: Link2, activate: Sparkles, scale: Gem, place: SquareArrowDown };
-const PILE_ICONS: Record<Pile, LucideIcon> = { hand: Hand, deck: Shuffle, extra: Layers, grave: Skull, banished: Ban };
+const PILE_ICONS: Record<Pile, LucideIcon> = { ...PLACE_ICONS, deck: Shuffle };
 /** Longest time between the two clicks of a double click. */
 const DOUBLE_MS = 500;
 
@@ -71,7 +71,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const [hot, setHot] = useState<number | null>(null);
   const ask = ruled && !over && table.ask && table.ask.n !== answered ? table.ask : null;
   const [choice, setChoice] = useState<{ n: number; picks: number[] }>({ n: 0, picks: [] });
-  const picked = !ask ? [] : choice.n === ask.n ? choice.picks : ask.when && ask.picks.length === 1 ? [0] : [];
+  const picked = !ask ? [] : choice.n === ask.n ? choice.picks : ask.when && firstAlike(ask).every((first) => first === 0) ? [0] : [];
   /** The card being read. One from the related cards may not be among the duel's own. */
   const [looked, setLooked] = useState<DeckCard | null>(null);
   const [related, setRelated] = useState<DeckCard | null>(null);
@@ -576,7 +576,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
           onOpen={(e, card) => { setLooked(card); if (window.innerWidth < 1024) popup(e.currentTarget.getBoundingClientRect(), card.name, read(card, true)); }}
         />
       )}
-      {ask && !onTable && <Asking key={ask.n} {...reading} ask={ask} title={askTitle!} placeName={placeName} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} noteOf={noteOf} reads={reads} />}
+      {ask && !onTable && <Asking key={ask.n} {...reading} ask={ask} me={me} title={askTitle!} placeName={placeName} picked={picked} onPick={choose} onAnswer={(picks, name) => void answer(picks, name)} onQuiet={() => void answer([], undefined, true)} onPoint={setHot} noteOf={noteOf} reads={reads} />}
       {table.shown && table.shown.n !== closedShow && !solo && !ruled && !picking && (
         <Shown
           key={table.shown.n}

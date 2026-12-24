@@ -113,6 +113,15 @@ export function addsUp(total: Total, picks: number[]): boolean {
   const low = cards.map((some) => Math.min(...some));
   return Math.max(...totalsOf(total, picks)) >= total.of && low.reduce((a, b) => a + b, 0) - Math.min(...low) < total.of;
 }
+/**
+ * For each pick, the first one that is just like it, so equal cards in one pile can be shown once. On the field each card
+ * counts, and so does each copy if several can be chosen.
+ * shortcut: copies in a pile that differ, like face-up and face-down in the Extra Deck, count as equal. Compare more if that matters.
+ */
+export function firstAlike({ picks, max }: Pick<Ask, "picks" | "max">): number[] {
+  const same = (a: AskPick, b: AskPick) => a.id === b.id && a.zone === b.zone && a.label === b.label && a.nth === b.nth && a.chosen === b.chosen;
+  return picks.map((p, i) => (max > 1 || !p.id || !p.zone || !readKey(p.zone).pile ? i : picks.findIndex((q) => same(p, q))));
+}
 /** An activated effect that waits to resolve. The last one resolves first. */
 export interface ChainLink {
   by: Seat; id: number; at: string; text?: string; nth?: number | null;

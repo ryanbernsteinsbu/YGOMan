@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { boardFor, canSee, type DuelMove, type DuelState, duelView, keyOf, playDuel, type Seat, slotKeys, startDuel } from "@/core/duel-rules";
+import { boardFor, canSee, type DuelMove, type DuelState, duelView, firstAlike, keyOf, playDuel, type Seat, slotKeys, startDuel } from "@/core/duel-rules";
 import { flightsBetween } from "@/app/duel/[token]/flights";
 import { getGame } from "@/games";
 
@@ -278,4 +278,12 @@ test("cards are followed from place to place, also through piles nobody sees int
   const mine = zones([0]);
   g.act(0, { do: "look", n: null });
   expect(flightsBetween(mine, zones([0]))).toEqual([]);
+});
+
+test("equal cards in one pile are shown once, unless it matters which", () => {
+  const pick = (zone: string, more = {}) => ({ id: 7, uid: 1, zone, label: "Activate", ...more });
+  const picks = [pick("0:hand"), pick("0:hand"), pick("0:s1"), pick("0:s2"), pick("0:grave"), pick("0:hand", { label: "Set" }), pick("0:hand", { id: 8 }), pick("1:hand"), pick("0:hand")];
+  expect(firstAlike({ max: 1, picks })).toEqual([0, 0, 2, 3, 4, 5, 6, 7, 0]);
+  expect(firstAlike({ max: 2, picks })).toEqual(picks.map((_, i) => i));
+  expect(firstAlike({ max: 1, picks: [pick("1:hand", { id: undefined }), pick("1:hand", { id: undefined })] })).toEqual([0, 1]);
 });
