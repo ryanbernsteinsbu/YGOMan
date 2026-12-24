@@ -33,7 +33,7 @@ const sideOf = (e: DragEvent<HTMLElement>) => { const box = e.currentTarget.getB
 type Step = { do: (doc: DeckDoc) => DeckDoc } | "undo" | "redo";
 const reducer = (h: History<DeckDoc>, step: Step) => (step === "undo" ? undo(h) : step === "redo" ? redo(h) : change(h, step.do(h.now)));
 
-export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initialCards, sets, combos, children }: {
+export function DeckBuilder({ deck, viewing, gameId, game, canDuel, automatic = false, lists, initialCards, sets, combos, children }: {
   deck: DeckSave & { id: number; version: number };
   /** Buttons above everything else, for what only cubes can do. */
   children?: ReactNode;
@@ -42,6 +42,8 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
   gameId: string;
   game: DeckSettings;
   canDuel?: boolean;
+  /** If the game can be played by the rules automatically. */
+  automatic?: boolean;
   lists: ListFormatInfo[];
   initialCards: Cards;
   sets: string[];
@@ -145,7 +147,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, lists, initi
 
   // Saved first, because the duel reads the deck from the server.
   const test = () => { setMessage(null); server.run(
-    async () => (await saving.save()) ? createDuel({ deck: deck.id, format: rules, solo: true, against: null, friend: null, automatic: false }) : { ok: false, error: "Your latest changes couldn't be saved, so they can't be tested yet." },
+    async () => (await saving.save()) ? createDuel({ deck: deck.id, format: rules, solo: true, against: null, friend: null, automatic }) : { ok: false, error: "Your latest changes couldn't be saved, so they can't be tested yet." },
     (token) => router.push(`/duel/${token}`),
   ); };
 

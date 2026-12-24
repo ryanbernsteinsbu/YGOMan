@@ -37,6 +37,7 @@ export default async function Deck({ params }: PageProps<"/decks/[id]">) {
       gameId={game.id}
       game={settingsFor(deck.kind, game.deck, deck.doc)}
       canDuel={deck.kind !== "cube" && game.duel !== undefined}
+      automatic={game.referee !== undefined}
       lists={exportFormats(game)}
       initialCards={cards}
       sets={sets}

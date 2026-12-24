@@ -103,7 +103,7 @@ async function checkRules(db: Db, game: string, deck: NonNullable<Duelist["deck"
   const unknown = await (await refereeOf(game)).unknown([...names.values()], libraryOf(db, game, release));
   if (!unknown.length) return;
   const cards = await db.select({ name: card.name }).from(card).where(and(eq(card.game, game), inArray(card.externalId, unknown))).orderBy(card.name);
-  throw new UserError(`${deck.name} can't be played automatically, because the rules don't have ${cards.slice(0, TOLD).map((c) => c.name).join(", ")}${cards.length > TOLD ? ` and ${cards.length - TOLD} more` : ""} yet.`);
+  throw new UserError(`${deck.name} can't be played automatically, because the rules don't have ${cards.slice(0, TOLD).map((c) => c.name).join(", ")}${cards.length > TOLD ? ` and ${cards.length - TOLD} more` : ""} yet. You can still play it by hand from the Duel page.`);
 }
 
 /** A new game, and the recording of it. */

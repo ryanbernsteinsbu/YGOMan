@@ -111,7 +111,7 @@ Notes:
 ## Duels
 
 - Its own tab. Alone, against nobody or against a second deck you also play, or against a friend by invitation or link. Without an account, the link leads to signing up first.
-- Played by hand or automatically; whoever starts the duel chooses. By hand is like Dueling Book: the app moves cards, keeps secrets and writes a log. It checks no rules. "Automatic duels" below has the other way.
+- Played by hand or automatically; whoever starts the duel chooses, and automatic is the default. By hand is like Dueling Book: the app moves cards, keeps secrets and writes a log. It checks no rules. "Automatic duels" below has the other way.
 - `src/core/duel-rules.ts` is the table as pure functions and knows no game. The zones, phases, life points and ways to play a card are data (`duel` in the game module; `src/games/ygo/duel.ts`), so another game brings its own board.
 - It lives in one locked row and browsers ask for changes, like drafts. They ask every second while things happen, slow down to every five seconds when nothing changes, ask only every five seconds while the duel waits for their own player, and not at all in a hidden tab (`use-duel.ts`). "Nothing new" is one query. Whoever does something gets the new table back at once, from the row that was just saved.
 - Each player is only sent what they may know (`duelView`). Hands, decks, face-down cards and the extra deck of the other player leave the server as a number or a card back. Your own deck is only sent while you look through it, and the other player sees that in the log.

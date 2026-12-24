@@ -19,7 +19,7 @@ export function NewDuel({ decks, formats, friends, preferred, opponent, automati
   const [friend, setFriend] = useState(opponent);
   const chosen = decks.find((d) => d.id === deck)!;
   const { game } = chosen;
-  const [byRules, setByRules] = useState(false);
+  const [byRules, setByRules] = useState(true);
   /** undefined follows the deck, and null is no banlist. */
   const [picked, setPicked] = useState<string | null>();
   const format = picked === undefined ? chosen.format : picked;
@@ -45,7 +45,7 @@ export function NewDuel({ decks, formats, friends, preferred, opponent, automati
       {automatic.includes(game) && (
         <fieldset className="grid max-w-3xl gap-2 sm:grid-cols-2">
           <legend className="label mb-1">How it is played</legend>
-          {([[false, "By hand", "You move every card yourselves, like at a real table. Only the banlist is checked."], [true, "Automatic", "The game knows the rules and card effects, and only offers what is allowed."]] as const).map(([value, name, text]) => (
+          {([[true, "Automatic", "The game knows the rules and card effects, and only offers what is allowed."], [false, "By hand", "You move every card yourselves, like at a real table. Only the banlist is checked."]] as const).map(([value, name, text]) => (
             <label key={name} className="panel flex cursor-pointer items-start gap-3 p-3 has-checked:border-accent has-checked:bg-accent/15"><input type="radio" name="rules" className="mt-1 size-4 accent-accent" checked={byRules === value} onChange={() => setByRules(value)} /><span><b className="block">{name}</b><span className="text-sm text-muted">{text}</span></span></label>
           ))}
           {/* The licence of the engine and the scripts asks for this link. */}

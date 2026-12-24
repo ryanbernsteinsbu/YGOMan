@@ -22,7 +22,7 @@
   --series-8: light-dark(#ec4647, #eb6263);
 }
 
-/* Chosen with the button in the header; without it the app follows the device. */
+/* Chosen with the button in the header; without it the app is dark fantasy. */
 html[data-theme="light"] { color-scheme: light; }
 html[data-theme="dark"] { color-scheme: dark; }
 
