@@ -343,11 +343,12 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
   const inWindow = !windowKey ? [] : opened!.pile ? zone(windowKey).cards : zone(windowKey).cards.slice(1);
   const closeWindow = () => { if (deckKey) void send({ do: "unlook", shuffle: shuffleAfter }, readKey(deckKey).seat!); else setOpen(null); };
   const tool = "btn min-h-9! px-2.5!";
+  const turnButton = "btn-main min-h-8! lg:flex-col lg:gap-0.5! lg:px-0! lg:py-1.5! lg:text-xs lg:leading-tight";
   const signal = "inline-flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl text-lg font-semibold text-white hover:brightness-115 [&>svg]:size-6";
 
   return (
     <main
-      ref={root} className="relative grid gap-2 p-2 [--h:calc(var(--w)*1.35)] [--w:calc((100vw-1rem)/7)] [--cw:calc(min(var(--h),var(--w)*1.45)*0.645)] lg:h-dvh lg:grid-cols-[15rem_minmax(0,1fr)_19rem] lg:overflow-hidden lg:[--h:var(--w)] lg:[--w:min(calc((100dvh-6rem)/6.8),calc((100vw-37rem)/7))]"
+      ref={root} className={`${playback ? "[--bar:6rem] [--strip:0rem]" : "[--bar:2rem] [--strip:3rem]"} relative grid gap-2 p-2 [--h:calc(var(--w)*1.35)] [--w:calc((100vw-1rem)/7)] [--cw:calc(min(var(--h),var(--w)*1.45)*0.645)] lg:h-dvh lg:grid-cols-[15rem_minmax(0,1fr)_19rem] lg:overflow-hidden lg:[--h:var(--w)] lg:[--w:min(calc((100dvh-var(--bar))/6.8),calc((100vw-37rem-var(--strip))/7))]`}
     >
       <h1 className="sr-only">Duel</h1>
       <div ref={layer} aria-hidden className="pointer-events-none absolute inset-0 z-20" />
@@ -361,8 +362,8 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
         </div>
       </aside>
 
-      <div className="relative flex min-w-0 touch-manipulation flex-col items-center justify-between gap-1 max-lg:order-3">
-        {effects.map(({ entry, effect: { at } }) => readKey(at).pile === "hand" && <Declared key={entry.n} n={entry.n} kind="effect" card={entry.ids?.[0]} className={`absolute inset-x-0 h-[calc(var(--h)*1.1)] ${readKey(at).seat === me ? "bottom-[calc(var(--h)*0.25)]" : "top-[calc(var(--h)*0.3)]"}`} />)}
+      <div className="relative flex min-w-0 touch-manipulation flex-col items-center justify-between gap-1 max-lg:order-3 lg:pl-(--strip)">
+        {effects.map(({ entry, effect: { at } }) => readKey(at).pile === "hand" && <Declared key={entry.n} n={entry.n} kind="effect" card={entry.ids?.[0]} className={`absolute inset-x-0 h-[calc(var(--h)*1.1)] lg:left-(--strip) ${readKey(at).seat === me ? "bottom-[calc(var(--h)*0.25)]" : "top-[calc(var(--h)*0.3)]"}`} />)}
         {!table.alone && hand(them)}
         <div className="relative grid grid-cols-[repeat(7,var(--w))] grid-rows-[repeat(5,var(--h))]">
           {([them, me] as const).flatMap((seat) => (table.alone && seat !== first ? [] : (["deck", "extra", "grave", "banished"] as const).map((pile) => pileCell(seat, pile))))}
@@ -386,20 +387,21 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
           )}
         </div>
 
-        <div className="flex min-h-10 w-full flex-wrap items-center justify-center gap-1">
-          {playback ? playback.controls : picking ? (
-            <div role="status" className="flex flex-wrap items-center justify-center gap-2 rounded-lg bg-accent/15 px-3 py-1 text-sm"><b>{picking.prompt}</b>
-              <button className="btn min-h-8!" onClick={() => setPicking(null)}><X />Cancel</button>
-            </div>
-          ) : (
-            <>
-              <span className="mr-1 text-sm text-muted tabular-nums">Turn {table.turn}</span>
-              {board.phases.map((p, i) => <button key={p.short} className="chip min-h-8! px-2.5! disabled:aria-pressed:opacity-100" title={p.name} aria-label={p.name} aria-pressed={table.phase === i && table.turn > 0 && table.started} disabled={!ready || turnSeat === null} onClick={() => send({ do: "phase", phase: i }, turnSeat!)}>{p.short}</button>)}
-              {turnSeat !== null && table.turn > 0 && !table.started ? <button className="btn-main min-h-8!" disabled={!ready} onClick={() => send({ do: "start" }, turnSeat)}><Play />Start turn</button>
-                : <button className="btn-main min-h-8!" disabled={!ready || turnSeat === null} onClick={() => { const next = table.alone ? turnSeat! : other(turnSeat!); void send({ do: "end" }, turnSeat!); if (solo) sit(next); }}><StepForward />End turn</button>}
-            </>
-          )}
-        </div>
+        {playback?.controls}
+        {picking && (
+          // On large screens it lies over the hand, where nothing has to be chosen, so the board doesn't move.
+          <div role="status" className="flex min-h-10 flex-wrap items-center justify-center gap-2 rounded-lg border border-accent bg-panel px-3 py-1 text-sm lg:absolute lg:bottom-2 lg:left-(--strip) lg:right-0 lg:z-30 lg:mx-auto lg:w-fit lg:shadow-2xl"><b>{picking.prompt}</b>
+            <button className="btn min-h-8!" onClick={() => setPicking(null)}><X />Cancel</button>
+          </div>
+        )}
+        {!playback && (
+          <div role="group" aria-label="Turn" className={`flex min-h-10 w-full flex-wrap items-center justify-center gap-1 lg:absolute lg:inset-y-0 lg:left-0 lg:w-11 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-1.5 ${picking ? "max-lg:hidden" : ""}`}>
+            <span className="text-center text-sm text-muted tabular-nums max-lg:mr-1 lg:text-xs">Turn <span className="lg:block lg:text-lg lg:leading-tight lg:font-semibold lg:text-ink">{table.turn}</span></span>
+            {board.phases.map((p, i) => <button key={p.short} className="chip min-h-8! px-2.5! disabled:aria-pressed:opacity-100 lg:min-h-10! lg:justify-center lg:px-0!" title={p.name} aria-label={p.name} aria-pressed={table.phase === i && table.turn > 0 && table.started} disabled={!ready || turnSeat === null} onClick={() => send({ do: "phase", phase: i }, turnSeat!)}>{p.short}</button>)}
+            {turnSeat !== null && table.turn > 0 && !table.started ? <button className={turnButton} disabled={!ready} onClick={() => send({ do: "start" }, turnSeat)}><Play />Start turn</button>
+              : <button className={turnButton} disabled={!ready || turnSeat === null} onClick={() => { const next = table.alone ? turnSeat! : other(turnSeat!); void send({ do: "end" }, turnSeat!); if (solo) sit(next); }}><StepForward />End turn</button>}
+          </div>
+        )}
         {hand(me)}
       </div>
 

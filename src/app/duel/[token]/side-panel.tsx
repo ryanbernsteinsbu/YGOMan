@@ -6,8 +6,8 @@ import type { Cards } from "@/core/deck-rules";
 import type { SeenEntry } from "@/core/duel-rules";
 
 /** What a player says without words. Thinking stays until they are done, and each OK shows once. */
-export const Signal = ({ thinking, ok }: { thinking: boolean; ok: number | null }) => (thinking ? <Hourglass aria-label="Thinking" className="size-10 shrink-0 animate-pulse rounded-full bg-panel p-1 text-[#d08700] ring-2 ring-current" />
-  : ok !== null && <ThumbsUp key={ok} aria-label="OK" className="fx-ok h-10 shrink-0 rounded-full bg-panel p-1 text-[#1f9d4c] ring-2 ring-current" />);
+export const Signal = ({ thinking, ok }: { thinking: boolean; ok: number | null }) => (thinking ? <Hourglass aria-label="Thinking" className="size-10 shrink-0 animate-pulse text-[#d08700]" />
+  : ok !== null && <ThumbsUp key={ok} aria-label="OK" className="fx-ok h-10 shrink-0 text-[#1f9d4c]" />);
 
 /** One player's name, life points and what they are signalling. */
 export function PlayerBox({ name, wins, online, life, lifeName, active, thinking, ok, canChange, onLife }: {
