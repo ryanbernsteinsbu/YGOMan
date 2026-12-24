@@ -1,4 +1,5 @@
 import createCore, { OcgDuelMode, OcgLocation as L, type OcgMessage, OcgMessageType as M, OcgProcessResult, type OcgResponse } from "ocgcore-wasm";
+import { UserError } from "@/core/errors";
 import type { RuledGame, RuleLibrary } from "../types";
 import type { RuleCard, Strings } from "./rules";
 
@@ -27,9 +28,9 @@ export class Rules {
 
   private at = (name: string) => `${this.release} ${name}`;
   async load(library: RuleLibrary, names: Iterable<string>) {
+    if (files.size > MAX_FILES) files.clear();
     const all = [...new Set(names)];
     const wanted = all.filter((name) => !files.has(this.at(name)));
-    if (files.size > MAX_FILES) files.clear();
     const found = wanted.length ? await library.read(wanted) : new Map<string, string>();
     for (const name of all) {
       const body = files.get(this.at(name)) ?? found.get(name) ?? null;
@@ -61,7 +62,9 @@ export class Rules {
   text(number: bigint): string {
     const n = Number(number);
     if (n < 10_000) return this.strings.system[n] ?? "";
-    return this.card(Number(number >> 20n))?.strings[Number(number & 0xfffffn)] ?? "";
+    // Sometimes a card's own number comes instead of a text. Looking up what that would point to costs a replay for nothing.
+    const card = Number(number >> 20n);
+    return card < 10_000 ? "" : this.card(card)?.strings[Number(number & 0xfffffn)] ?? "";
   }
 }
 
@@ -143,8 +146,8 @@ const running = new Map<string, Engine>();
 const MAX_RUNNING = 12;
 
 /**
- * Does something with the duel as it stands. If the engine turns out to need more files, or `act` fails, the running duel is
- * dropped, and the next call plays it again from the start.
+ * Does something with the duel as it stands. If the engine turns out to need more files, or something breaks, the running duel
+ * is dropped, and it is played again from the start.
  */
 export async function withEngine<T>(game: RuledGame, library: RuleLibrary, act: (engine: Engine, started: OcgMessage[]) => T): Promise<T> {
   let engine = running.get(game.seed);
@@ -170,6 +173,8 @@ export async function withEngine<T>(game: RuledGame, library: RuleLibrary, act: 
       if (running.size > MAX_RUNNING) running.delete(running.keys().next().value!);
       return result;
     } catch (error) {
+      // A refused choice leaves the engine at the same question.
+      if (error instanceof UserError && engine) running.set(game.seed, engine);
       if (!(error instanceof Missing) || tries > 50) throw error;
       engine = undefined;
       rules.errors.length = 0;

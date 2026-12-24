@@ -242,7 +242,7 @@ class Play {
         if (m.code) card.id = this.idOf(m.code);
         if (m.location !== L.MZONE) return; // a set card that is activated, which the next message tells
         const position = board.positions[Number(card.turned)];
-        this.log(this.seat(m.controller), before && !card.up ? "turns % face-down" : !before && card.up ? `flips % face-up in ${position}` : `changes % to ${position}`, { ids: [card.id], ...(!before && !card.up && { only: "players" as const }) });
+        this.log(this.seat(m.controller), before && !card.up ? "turns % face-down" : !before && card.up ? `flips % face-up in ${position}` : `changes % to ${position}`, { ids: [card.id], ...(!before && !card.up && { only: this.seat(m.controller) }) });
         return;
       }
       case M.SET: { const { ids } = seen(m); this.log(this.seat(m.controller), "Sets %", { ids, only: this.seat(m.controller) }); return; }
@@ -258,7 +258,7 @@ class Play {
         const [a, b] = [this.take(m.card1), this.take(m.card2)];
         if (a) this.put(a, { ...m.card2, position: m.card1.position });
         if (b) this.put(b, { ...m.card1, position: m.card2.position });
-        if (a && b) this.log(this.seat(m.card1.controller), "swaps % and %", { ids: [a.id, b.id] });
+        if (a && b) this.log(this.seat(m.card1.controller), a.up && b.up ? "swaps % and %" : "swaps two cards", { ids: a.up && b.up ? [a.id, b.id] : [] });
         return;
       }
       case M.SHUFFLE_DECK: { const by = this.seat(m.player); this.renumber(keyOf(by, "deck")); this.log(by, "shuffles their Deck", { effect: { do: "shuffle", at: keyOf(by, "deck") } }); return; }
@@ -318,7 +318,8 @@ class Play {
         if (card) this.log(this.seat(m.controller), `${m.type === M.ADD_COUNTER ? "puts" : "removes"} ${m.count} ${this.rules.strings.counter[m.counter_type] ?? "counter"}${m.count > 1 ? "s" : ""} ${m.type === M.ADD_COUNTER ? "on" : "from"} %`, { ids, ...(!card.up && { only: this.seat(m.controller) }) });
         return;
       }
-      case M.EQUIP: { const [a, b] = [this.cardAt(m.card), this.cardAt(m.target)]; if (a && b) this.log(this.seat(m.card.controller), "equips % to %", { ids: [a.id, b.id] }); return; }
+      // A face-down monster can be equipped, and stays face-down.
+      case M.EQUIP: { const [a, b] = [this.cardAt(m.card), this.cardAt(m.target)]; if (a && b) this.log(this.seat(m.card.controller), a.up ? "equips % to %" : "equips a face-down card to %", { ids: a.up ? [a.id, b.id] : [b.id] }); return; }
       case M.ATTACK: {
         const by = this.seat(m.card.controller);
         const [attacker, target] = [seen(m.card), m.target && seen(m.target)];
@@ -346,7 +347,7 @@ class Play {
         const ids = m.cards.map((c) => this.idOf(c.code));
         this.log(only === viewer ? viewer : by, only === viewer ? `looks at % in ${by === viewer ? "their" : `@${by}'s`} Deck` : "shows %", { ids, only });
         // Whoever shows their own cards doesn't need to see them again.
-        s.shown = { n: s.logged, by: only === viewer ? viewer : by, ids, only: only && viewer };
+        s.shown = { n: s.logged, by: only === viewer ? viewer : by, ids, only: only && viewer, uids: m.cards.flatMap((c) => this.cardAt(c)?.uid ?? []) };
         this.states[this.states.length - 1] = this.done();
         return;
       }
@@ -433,11 +434,16 @@ class Play {
     if (!hint) return fallback;
     const text = hint > 10_000n && !(hint >> 20n) ? "" : this.rules.text(hint);
     // For the place of a card, the hint is the card itself.
-    return text || (this.rules.card(Number(hint)) ? `Choose a zone for ${this.nameOf(Number(hint))}` : fallback);
+    return text || (hint < 1n << 32n && this.rules.card(Number(hint)) ? `Choose a zone for ${this.nameOf(Number(hint))}` : fallback);
   }
   private effectText = (text: bigint, fallback: string) => (Number(text) === FACE_DOWN_SET ? fallback : this.rules.text(text) || fallback);
+  private asker: Seat = 0;
   private pick(spot: Spot & { code?: number }, more: AskPick = {}): AskPick {
     const card = this.cardAt(spot);
+    // The engine names every card it offers. Of the opponent's hidden ones, only those shown to this player may be told.
+    const { shown } = this.s;
+    const known = !card || card.up || this.seat(spot.controller) === this.asker || (shown?.uids?.includes(card.uid) && (shown.only === undefined || shown.only === this.asker));
+    if (!known) return { uid: card.uid, zone: this.key(spot), ...more };
     return { id: spot.code ? this.idOf(spot.code) : card?.id, uid: card?.uid, zone: this.key(spot), ...more };
   }
 
@@ -445,6 +451,7 @@ class Play {
   ask(q: Question, classic: boolean): Omit<Ask, "n"> | null {
     if (!("player" in q)) return null;
     const by = this.seat(q.player);
+    this.asker = by;
     const cards = (text: string, picks: AskPick[], min: number, max: number, none?: string): Omit<Ask, "n"> => ({ by, kind: "cards", text, picks, min, max, ...(none && { none }) });
     const options = (text: string, picks: AskPick[], count = 1): Omit<Ask, "n"> => ({ by, kind: "options", text, picks, min: count, max: count });
     const many = (min: number, max: number) => (max === 1 ? "a card" : min === max ? `${min} cards` : `${min || "up"} to ${max} cards`);

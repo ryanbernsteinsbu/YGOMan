@@ -117,7 +117,7 @@ export interface DuelState {
   alone: boolean;
   /** Who is looking through their deck, and at which cards. null is all of it. */
   looking: [{ uids: number[] | null } | null, { uids: number[] | null } | null];
-  shown: { n: number; by: Seat; ids: number[]; only?: LogEntry["only"] } | null;
+  shown: { n: number; by: Seat; ids: number[]; only?: LogEntry["only"]; uids?: number[] } | null;
   thinking: [boolean, boolean];
   log: LogEntry[];
   logged: number;

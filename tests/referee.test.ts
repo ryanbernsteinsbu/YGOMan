@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { type AskPick, boardFor, type DuelState, duelView, keyOf, playDuel, type Seat, startDuel } from "@/core/duel-rules";
 import type { RuledGame, RuleLibrary } from "@/games/types";
 import { board } from "@/games/ygo/duel";
+import { Rules } from "@/games/ygo/engine";
 import { referee } from "@/games/ygo/referee";
 
 // Duels played out card by card, with results known from the official rulings. In tests the referee also compares its table with
@@ -368,4 +369,12 @@ test("only the player who is asked sees the question, and nobody sees the other'
     expect(view).toMatchObject({ ask: null, asked: 0 });
     expect(JSON.stringify(view)).not.toContain(String(idOf("Mirror Force")));
   }
+});
+
+test("cards known from earlier duels keep their rules when the memory of files is emptied", async () => {
+  const read: RuleLibrary = { ...library, read: async (names) => new Map(names.map((name) => [name, `body of ${name}`])) };
+  await new Rules(99).load(read, ["kept", ...Array.from({ length: 7000 }, (_, i) => `other ${i}`)]);
+  const rules = new Rules(99);
+  await rules.load(read, ["kept", "new"]);
+  expect([rules.file("kept"), rules.file("new")]).toEqual(["body of kept", "body of new"]);
 });
