@@ -110,6 +110,7 @@ If an update breaks something, choose an older version under **Deployments** in 
 | Google says `redirect_uri_mismatch` | The address in Google must match exactly, including `https://` and `/api/auth/callback/google`. If it does, wait a while: changes can take a few hours |
 | "Google sign-in isn't set up yet" | Add both Google values for **Production** (step 3), then put the site online again |
 | The **deploy** step on GitHub fails | Check that `VERCEL_TOKEN` is there, belongs to the right team and hasn't expired |
+| Vercel shows a deployment as **Blocked**: the commit author has no permission | On the free plan, commits in a private repository must be [by the owner of the Vercel account](https://vercel.com/docs/deployments/troubleshoot-project-collaboration). In Vercel, open **Settings → Authentication** and connect the GitHub account you commit with, then run the job again |
 | Sign-in goes to the wrong address | Correct `BETTER_AUTH_URL`, then put the site online again |
 | No cards in the search | Do step 5 |
 | The build fails at "migrate" | Check that Neon is connected to **Production** (step 2.4) |
