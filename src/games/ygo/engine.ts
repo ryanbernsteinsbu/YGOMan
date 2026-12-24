@@ -72,6 +72,9 @@ export class Rules {
 /** The numbers of a random seed, which decide every coin, die and shuffle in the duel. */
 const seedOf = (text: string) => text.split("-").map((part) => BigInt(`0x${part}`)) as [bigint, bigint, bigint, bigint];
 
+/** Where `look` keeps the memory. One for all engines, because making room for 16 MB each time takes longer than copying it. */
+let kept = new Uint8Array(0);
+
 export class Engine {
   /** What the engine wants to know, or null once the duel is over. */
   question: OcgMessage | null = null;
@@ -138,8 +141,9 @@ export class Engine {
    */
   look<T>(read: () => T): T {
     const core = this.core[OcgCoreInternal].module as unknown as { HEAPU8: Uint8Array };
-    const before = core.HEAPU8.slice();
-    try { return read(); } finally { core.HEAPU8.set(before); }
+    if (kept.length !== core.HEAPU8.length) kept = new Uint8Array(core.HEAPU8.length);
+    kept.set(core.HEAPU8);
+    try { return read(); } finally { core.HEAPU8.set(kept); }
   }
   /** The engine goes below zero, which arrives here as a huge number. */
   get lifePoints() { return this.core.duelQueryField(this.handle).players.map((p) => Math.max(0, (p as unknown as { lp: number }).lp | 0)); }
