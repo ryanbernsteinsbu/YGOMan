@@ -5,7 +5,6 @@ import {
 
 // Sudden events in the middle of a draft. This file runs them; which ones exist is up to the game.
 
-export const CHOOSE_MS = 15_000;
 const SHOW_MS = 12_000;
 
 type Test = (card: DeckCard) => boolean;
@@ -189,10 +188,10 @@ export function expireEvent(old: DraftState, w: EventWorld, now: number, random 
   return state;
 }
 
-function begin(state: DraftState, w: EventWorld, now: number, random: () => number) {
+function begin(state: DraftState, s: DraftSettings, w: EventWorld, now: number, random: () => number) {
   const past = state.pastEvents ?? [];
   const e: EventState = {
-    id: "", n: past.length + 1, phase: "choose", deadline: now + CHOOSE_MS, roll: random(), shown: [],
+    id: "", n: past.length + 1, phase: "choose", deadline: now + s.eventTimer * 1000, roll: random(), shown: [],
     seats: state.seats.map(() => ({ answers: [], options: [], ask: null, late: false, seen: false, log: [] })),
   };
   const { seat } = table(state, e, w, random);
@@ -200,7 +199,7 @@ function begin(state: DraftState, w: EventWorld, now: number, random: () => numb
   const works = w.events.filter((x) => x.when?.(seat(0)) ?? true);
   const least = Math.min(...works.map((x) => past.filter((id) => id === x.id).length));
   const [next] = shuffle(works.filter((x) => past.filter((id) => id === x.id).length === least), random);
-  for (const s of state.seats) s.since = 0;
+  for (const x of state.seats) x.since = 0;
   if (!next) return;
   e.id = next.id;
   state.event = e;
@@ -256,7 +255,7 @@ export function runEvents(old: DraftState, s: DraftSettings, players: Player[], 
       state = resettle(state, s, players, now, random);
     } else if (isDone(state)) refill(state, s, w, random);
     else {
-      begin(state, w, now, random);
+      begin(state, s, w, now, random);
       if (!eventOn(state)) state = resettle(state, s, players, now, random);
     }
   }

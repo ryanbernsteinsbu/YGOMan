@@ -108,7 +108,7 @@ function Settings({ settings: s, eventsBy, cube, game, disabled, onChange }: {
       {eventsBy && (
         <div className="grid gap-2 sm:col-span-2">
           <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-accent" disabled={disabled} checked={s.events} onChange={(e) => onChange({ events: e.target.checked })} />{eventsBy} mode: sudden events that change everyone&apos;s cards during the draft</label>
-          {s.events && number("eventEvery", "Picks between events")}
+          {s.events && <div className="grid gap-3 sm:grid-cols-2">{number("eventEvery", "Picks between events")}{number("eventTimer", "Seconds to choose in an event")}</div>}
         </div>
       )}
       <p className="text-sm text-muted sm:col-span-2">The cube has {cube.main} main and {cube.extra} extra cards.{cube.free > 0 && ` Every player also gets ${cube.free} for free.`}</p>

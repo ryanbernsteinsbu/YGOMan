@@ -113,7 +113,7 @@ test("events do what they say", () => {
 
 test("wrong, late and repeated choices are refused, and time running out chooses", () => {
   const w = world(pegasus.filter((e) => e.id === "eye"));
-  const settings = s({ eventEvery: 1, burn: 0, timer: 60 });
+  const settings = s({ eventEvery: 1, eventTimer: 15, burn: 0, timer: 60 });
   const players = people(2);
   let state = startDraft(settings, players, cube, 0);
   for (const at of [0, 1]) state = pick(state, settings, players, at, 0, [0], 0) as DraftState;

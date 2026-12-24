@@ -27,13 +27,15 @@ export const DraftSettings = z.object({
   /** Sudden events that change the draft, for games that have them. */
   events: z.boolean(),
   eventEvery: whole("Picks between events", 1, 30),
+  /** Seconds. There is always a limit, because everyone waits for the slowest. */
+  eventTimer: whole("The time to choose in an event", 1, 600),
 });
 export type DraftSettings = z.infer<typeof DraftSettings>;
 
 export const DEFAULTS: DraftSettings = {
   packs: 3, packSize: 15, extra: "first", extraPacks: 1, extraPackSize: 10, take: 1, burn: 0, timer: 60,
   passing: "free", timeout: "random", mainMin: 40, maxPlayers: 8, randomSeats: true, bots: 0,
-  events: false, eventEvery: 5,
+  events: false, eventEvery: 5, eventTimer: 30,
 };
 
 export interface Player {

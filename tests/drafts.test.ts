@@ -207,7 +207,7 @@ test("browsers hear of every change once, and see who is there", async () => {
 });
 
 test("events stop everyone for a choice, show what happened, and only to the player it happened to", async () => {
-  const token = await room({ events: true, eventEvery: 1, timer: 0 });
+  const token = await room({ events: true, eventEvery: 1, eventTimer: 15, timer: 0 });
   await act(db, bob, token, { type: "join" });
   await act(db, ann, token, { type: "start" }, 0);
   await pickFirst(token, ann);
