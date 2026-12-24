@@ -40,9 +40,10 @@ const DOUBLE_MS = 500;
 const PICK_ICONS: Record<string, LucideIcon> = { "Normal Summon": ArrowBigUp, "Special Summon": Sparkles, "Flip Summon": Eye, Set: ArrowBigDown, Attack: Swords };
 const RESPOND_NAMES = { auto: "When it matters", on: "Always", off: "Only for my own triggers" };
 
-type Box = { className: string; children: ReactNode };
-const FixedEnd = ({ className, children }: Box) => <div className={`absolute inset-0 z-20 m-auto h-fit w-fit ${className}`}>{children}</div>;
-const MovableEnd = ({ className, children }: Box) => <Floating kind="end" label="Game over" className={className}>{children}</Floating>;
+type Box = { label: string; className: string; children: ReactNode };
+/** A box in the middle of the table, for before and after a game. */
+const FixedBox = ({ className, children }: Box) => <div className={`absolute inset-0 z-20 m-auto h-fit w-fit ${className}`}>{children}</div>;
+const MovableBox = ({ label, className, children }: Box) => <Floating kind="box" label={label} className={className}>{children}</Floating>;
 
 const EMPTY = { count: 0, cards: [] as SeenCard[] };
 
@@ -400,7 +401,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
 
   const waitsFor = ruled && !over && table.turn > 0 && table.asked !== null && !seats.includes(table.asked) ? table.asked : null;
   const newTurn = ruled && !playback ? log.findLast((e) => e.n > since && e.text.startsWith("starts turn")) : undefined;
-  const End = ruled ? MovableEnd : FixedEnd;
+  const Middle = ruled ? MovableBox : FixedBox;
   const names: [string, string] = [view.players[0].name, view.players[1]?.name ?? "Opponent"];
   const ready = plays && !over && table.turn > 0;
   const turnSeat = seats.includes(table.active) ? table.active : null;
@@ -446,18 +447,18 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
               : readKey(effect.at).pile !== "hand" && <Declared key={entry.n} n={entry.n} kind={effect.do} card={effect.do === "effect" || readKey(effect.at).pile ? entry.ids?.[0] : undefined} style={at(locate(effect.at))} />))}
           {newTurn && !over && <p key={newTurn.n} aria-hidden className="fx-fade pointer-events-none absolute inset-0 z-20 m-auto h-fit w-fit rounded-xl bg-black/75 px-6 py-3 text-2xl font-bold text-white">{plays && newTurn.by === me && !solo ? "Your turn" : `${names[newTurn.by]}'s turn`}</p>}
           {(table.turn === 0 || !rolled) && !over && (
-            <div className="absolute inset-0 z-20 m-auto grid h-fit w-fit max-w-[90%] gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
+            <Middle label="Who goes first" className="grid max-w-[90%] gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
               {table.rolls && <DiceRoll rolls={table.rolls} names={names} order={[them, me]} onDone={() => setRolled(true)} />}
               {!rolled ? <p className="text-sm text-muted">The higher number chooses who goes first.</p> : seats.includes(table.chooser)
                 ? <><p className="font-semibold">{solo ? "Do you want to go first?" : table.rolls ? "You rolled higher, so you choose who goes first." : "You choose who goes first."}</p><div className="flex justify-center gap-2"><button className="btn-main" onClick={() => send({ do: "first", first: true }, table.chooser)}>Go first</button><button className="btn" onClick={() => { void send({ do: "first", first: false }, table.chooser); if (solo && !table.alone && !ruled) sit(other(table.chooser)); }}>Go second</button></div></>
                 : <p>{names[table.chooser]} is choosing who goes first.</p>}
-            </div>
+            </Middle>
           )}
           {over && (
-            <End className="grid gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
+            <Middle label="Game over" className="grid gap-3 rounded-xl border border-accent bg-panel p-5 text-center shadow-2xl">
               <p className="text-xl font-semibold">{table.winner === null ? "It's a draw" : `${names[table.winner]} wins`}</p>
               {plays && <div className="flex justify-center gap-2"><button className="btn-main" onClick={() => act({ type: "again" })}><RotateCcw />{solo ? "Start again" : "Next game"}</button>{view.replay && <Link className="btn" href={`/replay/${view.replay}`}><Clapperboard />Replay</Link>}<Link className="btn" href="/duel">Leave</Link></div>}
-            </End>
+            </Middle>
           )}
         </div>
 

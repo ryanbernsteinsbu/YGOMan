@@ -141,7 +141,10 @@ Notes:
 - What lies on the table is chosen on the table: cards with a bright edge, and zones. Everything else opens a window (`asking.tsx`).
 - Windows open in the middle of the screen and can be dragged anywhere on it (`floating.tsx`). The next one of its kind opens where the last one was left. Only automatic duels have these; the manual table keeps its fixed windows.
 - A question about effects always opens a window. It says what it responds to (the chain, or what just happened) and lists every effect that can be used, with its place and text. It tells apart responding, effects that trigger now, and effects that have to be activated (`ask.when`). The same cards are also marked on the table and can be clicked there.
-- The chain is shown to everyone while it lasts: as a list, and as numbers on the zones it was activated from.
+- The chain is shown to everyone while it lasts: as a list with what each effect targets, and as numbers on the zones it was activated from.
+- Choices that have to add up, such as Levels for a Ritual Summon, show the total so far. Confirm only works when it is right (`addsUp`, which the server uses too).
+- With a mouse, pointing at a card shows its text. A finger can't point, so in a window the first tap shows a card and a button chooses it.
+- Escape does what the "no" button does. A sound calls a player back when the duel starts waiting for them.
 - "Ask me to respond" has three settings. "When it matters" skips the moments where nothing just happened, "Always" asks whenever something could be activated, and "Only for my own triggers" skips every response to the other player. When something has to be activated, the question always comes. "Not again this turn" in the window does the same as "Only for my own triggers" until the turn ends (`quiet`).
 - Modern duels follow today's rules. Edison and GOAT follow Master Rule 1, with the old card versions the app has for those formats. Cards that worked differently but have no old version follow today's text, and their player reads that in the log when the game starts.
 - `npm run import` and `npm run update` fetch the scripts and store them in `rule_file`. Only changed files are saved, under a new release number, and a running duel keeps the release it began with. A card without a script can't be used in an automatic duel yet, and the message names it.
