@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "./link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [["/collection", "Collection"], ["/decks", "Decks"], ["/cubes", "Cubes"], ["/duel", "Duel"], ["/realize", "Realize"], ["/add", "Add cards"], ["/locations", "Locations"], ["/loans", "Loans"], ["/friends", "Friends"]] as const;

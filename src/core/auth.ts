@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { getSessionCookie } from "better-auth/cookies";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -17,7 +18,25 @@ export const auth = betterAuth({
   emailAndPassword: { enabled: hasDevLogin },
 });
 
-export const currentUser = cache(async () => (await auth.api.getSession({ headers: await headers() }))?.user);
+type User = typeof auth.$Infer.Session.user;
+const REMEMBER_MS = 60_000;
+const MAX_REMEMBERED = 200;
+/** Who a session cookie belongs to. An open duel asks every second, and that shouldn't be a query each time. */
+const remembered = new Map<string, { user: User; until: number }>();
+
+// shortcut: a session ended on another device still works for a minute, shorten REMEMBER_MS if that ever matters
+export const currentUser = cache(async () => {
+  const all = await headers();
+  const cookie = getSessionCookie(all); // signed, so nobody can make up one that is in here
+  if (!cookie) return undefined;
+  const known = remembered.get(cookie);
+  if (known && known.until > Date.now()) return known.user;
+  remembered.delete(cookie);
+  const user = (await auth.api.getSession({ headers: all }))?.user;
+  if (user) remembered.set(cookie, { user, until: Date.now() + REMEMBER_MS });
+  if (remembered.size > MAX_REMEMBERED) remembered.delete(remembered.keys().next().value!);
+  return user;
+});
 
 export async function requireUser() {
   return (await currentUser()) ?? redirect("/login");

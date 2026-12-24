@@ -1,7 +1,7 @@
 "use client";
 
 import { LogIn, LogOut, Play, UserPlus, X } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { useState } from "react";
 import { CopyLink } from "@/components/copy-link";
 import { type DraftSettings, whyNotStart } from "@/core/draft-rules";

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/components/link";
 import type { DeckSettings, DuelBoard } from "@/games/types";
 import { boardFor } from "@/core/duel-rules";
 import { ThemeButton } from "@/components/theme-button";

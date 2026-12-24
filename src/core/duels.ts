@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, arrayContains, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, arrayContains, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db";
 import { card, duel, user } from "@/db/schema";
@@ -29,6 +29,8 @@ export interface Duelist {
   respond?: Respond;
 }
 type Row = typeof duel.$inferSelect;
+/** What people see never needs the engine's part, which grows with every answer. */
+type Shown = Omit<Row, "ruled">;
 export interface DuelViewer { id: string; name: string }
 
 export const DuelAction = z.discriminatedUnion("type", [
@@ -157,17 +159,31 @@ const WATCHER: DuelViewer = { id: "", name: "" };
 /** Without a person, the token is the one for watching. */
 const at = (token: string, me: DuelViewer | null) => eq(me ? duel.token : duel.watch, token);
 
-export async function getDuel(db: Db, token: string, me: DuelViewer | null): Promise<Row | null> {
-  return (await db.select().from(duel).where(at(token, me)))[0] ?? null;
+const { ruled, ...shown } = getTableColumns(duel);
+void ruled;
+export async function getDuel(db: Db, token: string, me: DuelViewer | null): Promise<Shown | null> {
+  return (await db.select(shown).from(duel).where(at(token, me)))[0] ?? null;
 }
 
 /** People without an account may load pictures of the open cards in a duel, but not find out this way what is in a hand. */
 export const isCardInDuel = async (db: Db, cardId: number) => await db.$count(duel, arrayContains(duel.open, [cardId])) > 0;
 
-export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAction) => db.transaction(async (tx) => {
+/** Does it and returns the duel as it is then, or null if it was closed. */
+export async function actInDuel(db: Db, me: DuelViewer, token: string, action: DuelAction): Promise<Shown | null> {
+  let now: Shown | null = null;
+  await db.transaction(async (tx) => { await perform(tx, me, token, action, (row) => { now = row; }); });
+  return now;
+}
+
+async function perform(tx: Db, me: DuelViewer, token: string, action: DuelAction, saved: (row: Shown | null) => void) {
   const [row] = await tx.select().from(duel).where(eq(duel.token, token)).for("update");
   if (!row) throw gone();
-  const save = (values: Partial<Row>) => tx.update(duel).set({ ...values, version: sql`${duel.version} + 1`, updatedAt: new Date() }).where(eq(duel.token, token));
+  saved(row);
+  const save = async (values: Partial<Row>) => {
+    const change = { ...values, version: row.version + 1, updatedAt: new Date() };
+    await tx.update(duel).set(change).where(eq(duel.token, token));
+    saved({ ...row, ...change });
+  };
   const seats = seatsOf(row.players, me.id);
   const mine = row.players[seats[0]] as Duelist | undefined;
   const withMine = (change: Partial<Duelist>) => row.players.map((p) => (p.id === me.id ? { ...p, ...change } : p));
@@ -265,6 +281,7 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
       playersOnly();
       await endReplay(tx, row.replay, row.state);
       await tx.delete(duel).where(eq(duel.token, token));
+      saved(null);
   }
 
   /** The decks as they lie, from the bottom up. */
@@ -290,34 +307,49 @@ export const actInDuel = (db: Db, me: DuelViewer, token: string, action: DuelAct
       state, open: openCards(state), ...(ruled && { ruled }), ...(ended && { status: "over", replay: state.turn ? row.replay : null, players: row.players.map((p, seat) => ({ ...p, ready: false, wins: p.wins + Number(seat === state.winner), lost: state.winner === other(seat as Seat) })) }),
     });
   }
-});
-
-const SEEN_EVERY_MS = 5000;
-const AWAY_MS = 15_000;
-
-/** What a browser asks every second: anything new? `after` is the last line of the log it has. `me` is null on the link for watching. */
-export async function pollDuel(db: Db, me: DuelViewer | null, token: string, known: string | null, after: number, now = Date.now()) {
-  const [head] = await db.select({ version: duel.version, seen: duel.seen, players: sql<{ id: string }[]>`jsonb_path_query_array(${duel.players}, '$[*].id')` }).from(duel).where(at(token, me));
-  if (!head) return "gone";
-  const ids = head.players as unknown as string[];
-  if (me && ids.includes(me.id) && now - (head.seen[me.id] ?? 0) >= SEEN_EVERY_MS) {
-    head.seen[me.id] = now;
-    await db.update(duel).set({ seen: sql`${duel.seen} || ${JSON.stringify({ [me.id]: now })}::jsonb` }).where(eq(duel.token, token));
-    await markOnline(db, me.id);
-  }
-  const online = ids.map((id) => now - (head.seen[id] ?? 0) < AWAY_MS);
-  if (`${head.version}.${online.map(Number).join("")}` === known) return "same";
-  const row = await getDuel(db, token, me);
-  return row ? roomView(db, row, me ?? WATCHER, online, after) : "gone";
 }
 
+const SEEN_EVERY_MS = 10_000;
+/** Longer than SEEN_EVERY_MS and the slowest browser together. */
+const AWAY_MS = 25_000;
+const onlineIn = (seen: Row["seen"], ids: string[], now: number) => ids.map((id) => now - (seen[id] ?? 0) < AWAY_MS);
+
+/**
+ * What a browser asks again and again: anything new? `known` is the key of what it has, and `after` the last line of the log.
+ * `me` is null on the link for watching. The table itself is only read from the database if it changed.
+ */
+export async function pollDuel(db: Db, me: DuelViewer | null, token: string, known: string | null, after: number, now = Date.now()) {
+  const changed = sql`${duel.version}::text is distinct from ${known?.split(".")[0] ?? null}`;
+  const [found] = await db.select({
+    ...shown, ids: sql<string[]>`jsonb_path_query_array(${duel.players}, '$[*].id')`,
+    players: sql<Duelist[] | null>`case when ${changed} then ${duel.players} end`, state: sql<DuelState | null>`case when ${changed} then ${duel.state} end`,
+  }).from(duel).where(at(token, me));
+  if (!found) return "gone";
+  const { ids, players, ...row } = found;
+  if (me && ids.includes(me.id) && now - (row.seen[me.id] ?? 0) >= SEEN_EVERY_MS) {
+    row.seen[me.id] = now;
+    await Promise.all([db.update(duel).set({ seen: sql`${duel.seen} || ${JSON.stringify({ [me.id]: now })}::jsonb` }).where(eq(duel.token, token)), markOnline(db, me.id)]);
+  }
+  const online = onlineIn(row.seen, ids, now);
+  if (keyOfRoom(row.version, online) === known) return "same";
+  // Without players only who is here changed.
+  const whole = players ? { ...row, players } : await getDuel(db, token, me);
+  return whole ? roomView(db, whole, me ?? WATCHER, online, after) : "gone";
+}
+
+/** The duel for whoever just did something in it. */
+export const viewAfter = (db: Db, row: Shown, me: DuelViewer, after: number, now = Date.now()) =>
+  roomView(db, row, me, onlineIn({ ...row.seen, [me.id]: now }, row.players.map((p) => p.id), now), after);
+
+const keyOfRoom = (version: number, online: boolean[]) => `${version}.${online.map(Number).join("")}`;
+
 /** What one person may know about a duel. Decks, hands and face-down cards of others never leave the server. */
-export async function roomView(db: Db, row: Row, me: DuelViewer, online: boolean[], after: number) {
+async function roomView(db: Db, row: Shown, me: DuelViewer, online: boolean[], after: number) {
   const seats = seatsOf(row.players, me.id);
   const mine = row.players[seats[0]] as Duelist | undefined;
   const invited = row.hostId === me.id && row.invited.length ? await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, row.invited)) : [];
   return {
-    key: `${row.version}.${online.map(Number).join("")}`, version: row.version, status: row.status, seats, invited,
+    key: keyOfRoom(row.version, online), version: row.version, status: row.status, seats, invited,
     automatic: row.automatic, respond: mine?.respond ?? "auto" as Respond,
     isHost: row.hostId === me.id, solo: isSolo(row.players), format: row.format, formats: formatsOf(row.players),
     players: row.players.map((p, seat) => ({ name: p.name, wins: p.wins, ready: p.ready, hasDeck: p.deck !== null, online: online[seat] ?? false })),

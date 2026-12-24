@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/components/link";
 import type { ListFormatInfo } from "@/components/list-text";
 import type { DeckSettings } from "@/games/types";
 import { DraftTable } from "./draft-table";

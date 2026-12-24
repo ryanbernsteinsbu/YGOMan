@@ -1,7 +1,7 @@
 "use client";
 
 import { ChartPie, Check, Copy, Download, LogIn, MousePointerClick, Pause, Play, Shapes, SquarePen, X } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { CardFacts, HoverWindow, TileFace } from "@/app/(app)/decks/[id]/card-tile";

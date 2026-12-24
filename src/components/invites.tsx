@@ -1,9 +1,10 @@
 "use client";
 
 import { ArrowRight, Clock, X } from "lucide-react";
-import Link from "next/link";
+import { Link } from "./link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { isAttended } from "./attended";
 import { sendDraftAction } from "./draft-action";
 import { sendDuelAction } from "./duel-action";
 
@@ -16,7 +17,7 @@ export function Invites({ invites }: { invites: { kind: "draft" | "duel"; token:
   const known = invites.map((i) => i.token).join();
   useEffect(() => {
     const timer = setInterval(async () => {
-      if (document.visibilityState !== "visible") return; // forgotten tabs would keep a hosted database awake
+      if (!isAttended(10)) return;
       const res = await fetch("/api/invites").catch(() => null);
       if (res?.ok && ((await res.json()) as string[]).join() !== known) router.refresh(); // also updates the number in the menu
     }, CHECK_MS);

@@ -1,5 +1,5 @@
 import { Clapperboard } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { CopyLink } from "@/components/copy-link";
 import { LocalTime } from "@/components/local-time";
 import { SaveReplay } from "@/components/save-replay";

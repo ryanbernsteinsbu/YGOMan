@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { requireUser } from "@/core/auth";
 import { listDecks } from "@/core/decks";
 import { db } from "@/db";

@@ -95,7 +95,7 @@ Notes:
 - A draft follows its cube until it starts, and then keeps its own copy.
 - `src/core/draft-rules.ts` holds the draft itself as pure functions: deal, pick, time out, pause. It knows no game: the first zone is drafted in main packs, and other zones in extra packs.
 - The whole state is one database row, locked for each change, so nothing is lost if the server restarts.
-- Each browser asks every second if its view changed (`pollDraft`). The row's `version` makes "no" a cheap answer. A tab nobody has looked at for 30 minutes stops asking until someone looks again.
+- Each browser asks again and again if its view changed (`pollDraft`): every second while it waits for others, every three seconds while its player still has to pick, and not at all while its tab is hidden. The row's `version` makes "no" a cheap answer.
 - Every pack in hand has a turn number, so a repeated click or a pick that crosses with the timer can't take a card from the next pack.
 - A pack with no choice left is taken automatically.
 - Who is online (`seen`) and when the next timer runs out (`due`) are in the row too. Whoever asks first after a timer has run out makes the overdue picks. So nothing depends on one long-running server, and it works on Vercel.
@@ -112,7 +112,7 @@ Notes:
 - Its own tab. Alone, against nobody or against a second deck you also play, or against a friend by invitation or link. Without an account, the link leads to signing up first.
 - Played by hand or automatically; whoever starts the duel chooses. By hand is like Dueling Book: the app moves cards, keeps secrets and writes a log. It checks no rules. "Automatic duels" below has the other way.
 - `src/core/duel-rules.ts` is the table as pure functions and knows no game. The zones, phases, life points and ways to play a card are data (`duel` in the game module; `src/games/ygo/duel.ts`), so another game brings its own board.
-- It lives in one locked row and browsers ask for changes every second, like drafts. Whoever does something gets the new table back at once.
+- It lives in one locked row and browsers ask for changes, like drafts. They ask every second while things happen, slow down to every five seconds when nothing changes, ask every ten seconds while the duel waits for their own player, and not at all in a hidden tab (`use-duel.ts`). "Nothing new" is one query. Whoever does something gets the new table back at once, from the row that was just saved.
 - Each player is only sent what they may know (`duelView`). Hands, decks, face-down cards and the extra deck of the other player leave the server as a number or a card back. Your own deck is only sent while you look through it, and the other player sees that in the log.
 - Every card has a number that changes when its pile is shuffled, so nobody can follow a card through a shuffle.
 - A card always goes to its owner's hand, deck or graveyard, and materials go to the graveyard when their monster leaves. That is all it does by itself. Whoever plays a card always chooses its zone.
@@ -133,7 +133,7 @@ Notes:
 
 - The game knows the rules and card effects, and only offers what is allowed. The engine is EDOPro's (`ocgcore-wasm`), and the card scripts, values and texts are Project Ignis's. Their rulings are the standard: where a script differs from an official ruling, the duel follows the script.
 - **A duel is a seed plus the answers so far** (`duel.ruled`). The engine keeps nothing else, so any server can pick up a duel by playing it again (`withEngine` in `src/games/ygo/engine.ts`). The last few running duels stay in memory, so that is rarely needed.
-- For that to work, the same answers must always lead to the same duel. Two things would break it: the clock, which stands still while the engine starts, and reading the table, which runs card scripts. So the engine's memory is put back after each look (`look`).
+- For that to work, the same answers must always lead to the same duel. Two things would break it: the clock, which stands still while the engine starts, and reading the table, which runs card scripts. So the table is read exactly once after every answer, also when a duel is played again (`Engine.look`). Playing a long duel again from the start takes about 0.1 seconds.
 - Project Ignis's scripts are used as they are, plus our own `additions.ts`. It corrects mistakes in single scripts (`FIXES`), and adds two things after they are loaded: Synchro Materials that already failed aren't tried again in another order (that took half a minute with nine monsters), and cards that copy each other's effect don't ask each other forever.
 - If the engine still crashes, the move is refused and the duel stays as it was.
 - `src/games/ygo/referee.ts` turns what the engine says into the same table, log and effects the manual duel has, and its questions into an `Ask`. The core knows no game: it only passes answers to the module's `referee`. In tests, the table is compared with the engine's after every step.
@@ -144,6 +144,15 @@ Notes:
 - `npm run import` and `npm run update` fetch the scripts and store them in `rule_file`. Only changed files are saved, under a new release number, and a running duel keeps the release it began with. A card without a script can't be used in an automatic duel yet, and the message names it.
 - Not built: a computer opponent.
 - The engine and the scripts are AGPL-3.0, so everyone who uses the site must be able to get the app's source. The link is on the duel page.
+
+## What a request costs
+
+The free plans count requests, computing time and hours the database is awake, so:
+
+- Links don't load pages ahead (`components/link.tsx`). Every page is made for one person, so that would be up to 27 extra requests per page.
+- A server remembers who a session cookie belongs to for a minute (`currentUser`).
+- The lists of sets and tags for the deckbuilder's filters are kept for an hour (`hourly` in `deck-search.ts`).
+- Pages that look for news by themselves stop after ten minutes without anyone using them (`attended.ts`).
 
 ## Realize
 

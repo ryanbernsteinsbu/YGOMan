@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isAttended } from "@/components/attended";
 import { sendDraftAction } from "@/components/draft-action";
 import type { Cards } from "@/core/deck-rules";
 import type { DraftAction, DraftUpdate, DraftView } from "@/core/drafts";
@@ -8,7 +9,6 @@ import type { DraftAction, DraftUpdate, DraftView } from "@/core/drafts";
 const POLL_MS = 1000;
 const RETRY_MS = 3000;
 const SLOW_MS = 3000;
-const FORGOTTEN_MS = 30 * 60_000;
 const MAX_HAVE = 300; // keeps the address short; cards left out are only sent again
 
 /** The draft as the server last sent it. `received` is when, on this browser's own clock, which may differ from the server's. */
@@ -28,12 +28,13 @@ export function useDraft(token: string) {
     let finished = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let status: DraftView["status"] = "waiting";
-    let lastSeen = performance.now();
+    let choosing = false;
     let asking = false;
     let again = false;
     async function ask() {
       if (asking) { again = true; return; }
       clearTimeout(timer);
+      timer = undefined;
       asking = true;
       let wait: number | null = null;
       try {
@@ -48,11 +49,11 @@ export function useDraft(token: string) {
           setDraft((old) => ({ view: update.view, cards: { ...(old && old !== "gone" ? old.cards : {}), ...update.cards }, received: performance.now() }));
           status = update.view.status;
           finished = status === "done";
+          choosing = update.view.turn !== null;
         }
         setConnected(true);
-        if (document.visibilityState === "visible") lastSeen = performance.now();
-        // A tab nobody looks at for long stops asking, so it doesn't keep a hosted database awake for days.
-        if (!finished && performance.now() - lastSeen < FORGOTTEN_MS) wait = status === "drafting" ? POLL_MS : SLOW_MS;
+        // Every question costs the hosted app something. Whoever still has to pick isn't waiting for anyone, and drafts have a clock.
+        if (!finished && (status === "drafting" || isAttended(30))) wait = status === "drafting" && !choosing ? POLL_MS : SLOW_MS;
       } catch {
         if (abort.signal.aborted) return;
         setConnected(false);
@@ -60,7 +61,7 @@ export function useDraft(token: string) {
       } finally {
         asking = false;
       }
-      if (abort.signal.aborted) return;
+      if (abort.signal.aborted || (document.visibilityState !== "visible" && !again)) return; // asks again once someone looks
       if (again) { again = false; void ask(); } else if (wait !== null) timer = setTimeout(ask, wait);
     }
     askNow.current = () => void ask();
@@ -68,7 +69,9 @@ export function useDraft(token: string) {
     // Browsers slow down pages nobody looks at, so catch up as soon as someone does.
     const onVisible = () => { if (document.visibilityState === "visible") void ask(); };
     document.addEventListener("visibilitychange", onVisible);
-    return () => { abort.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); };
+    const wake = () => { if (timer === undefined && !asking && !finished) onVisible(); };
+    window.addEventListener("pointermove", wake);
+    return () => { abort.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pointermove", wake); };
   }, [token]);
 
   /** One at a time, so a changed setting always arrives before Start. */

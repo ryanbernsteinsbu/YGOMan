@@ -105,16 +105,28 @@ export async function relatedCards(db: Db, cardId: number, format: string | null
 }
 export type Related = Awaited<ReturnType<typeof relatedCards>>;
 
-export const listSetNames = async (db: Db, game: string) =>
+const HOUR_MS = 3_600_000;
+const kept = new Map<string, { until: number; value: Promise<unknown> }>();
+/** Both lists below read every card, which is most of the work of opening a deck. They only change when cards are imported. */
+function hourly<T>(key: string, read: () => Promise<T>): Promise<T> {
+  const old = kept.get(key);
+  if (old && old.until > Date.now()) return old.value as Promise<T>;
+  const value = read();
+  kept.set(key, { until: Date.now() + HOUR_MS, value });
+  value.catch(() => kept.delete(key));
+  return value;
+}
+
+export const listSetNames = (db: Db, game: string) => hourly(`sets ${game}`, async () =>
   (await db.selectDistinct({ name: printing.setName }).from(printing).innerJoin(card, eq(card.id, printing.cardId))
-    .where(eq(card.game, game)).orderBy(asc(printing.setName))).map((r) => r.name);
+    .where(eq(card.game, game)).orderBy(asc(printing.setName))).map((r) => r.name));
 
 /** By filter id: every set of tags that real cards have. */
-export async function listTagCombos(db: Db, gameId: string): Promise<Record<string, string[][]>> {
+export const listTagCombos = (db: Db, gameId: string): Promise<Record<string, string[][]>> => hourly(`tags ${gameId}`, async () => {
   const filters = getGame(gameId).deck.filters.filter((f) => f.kind === "tags");
   return Object.fromEntries(await Promise.all(filters.map(async (f) => {
     const rows = await db.selectDistinct({ tags: sql<string[]>`${card.attributes} -> ${f.field}::text` }).from(card)
       .where(and(eq(card.game, gameId), sql`${card.formats} <> '{}'`));
     return [f.id, rows.map((r) => r.tags)];
   })));
-}
+});

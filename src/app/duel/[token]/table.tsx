@@ -4,7 +4,7 @@ import {
   ArrowBigDown, ArrowBigUp, ArrowDownToLine, ArrowLeft, ArrowUpToLine, Ban, Clapperboard, Coins, Crosshair, Dices, Eye, EyeOff, Flag, FolderOpen, Gem, Gift, Hand, HeartCrack, Hourglass, Layers, Layers2, Library, Link2,
   type LucideIcon, Move, Play, RotateCcw, Shield, Shuffle, Skull, SlidersHorizontal, Sparkles, SquareArrowDown, SquarePlus, StepForward, Sword, Swords, ThumbsUp, Trash2, Volume2, VolumeX, X, Zap,
 } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useRef, useState } from "react";
 import { CardFacts } from "@/app/(app)/decks/[id]/card-tile";
 import { CardImage } from "@/components/card-image";

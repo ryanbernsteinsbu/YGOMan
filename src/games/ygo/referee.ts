@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import {
-  cardMatchesOpcode, OcgHintType, OcgLocation as L, type OcgMessage, OcgMessageType as M, type OcgOpCode, OcgPhase as P, OcgPosition as Pos, OcgQueryFlags as Q, type OcgResponse, OcgResponseType as R, SelectBattleCMDAction as Battle,
+  cardMatchesOpcode, OcgHintType, OcgLocation as L, type OcgMessage, OcgMessageType as M, type OcgOpCode, OcgPhase as P, OcgPosition as Pos, type OcgResponse, OcgResponseType as R, SelectBattleCMDAction as Battle,
   SelectIdleCMDAction as Idle,
 } from "ocgcore-wasm";
 import { type Ask, type AskAnswer, type AskPick, type DuelCard, type DuelState, isOver, keyOf, type LogEntry, other, type Respond, type Seat } from "@/core/duel-rules";

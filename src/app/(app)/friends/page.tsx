@@ -1,6 +1,6 @@
 import { Check, Library, RefreshCw, Swords, UserMinus, X } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { acceptFriend, removeFriend, resetFriendCode } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
 import { Refresh } from "@/components/refresh";

@@ -12,7 +12,7 @@ let gate: Promise<unknown> = Promise.resolve();
 
 /** Serves card art from disk. Each image is fetched from its source once, at most ten a second. */
 export async function cardImage(db: Db, cardId: number, size: "thumb" | "full"): Promise<Buffer | null> {
-  const [found] = await db.select().from(card).where(eq(card.id, cardId));
+  const [found] = await db.select({ game: card.game, externalId: card.externalId, thumbUrl: card.thumbUrl, imageUrl: card.imageUrl }).from(card).where(eq(card.id, cardId));
   const url = size === "thumb" ? found?.thumbUrl : found?.imageUrl;
   if (!url) return null;
   const file = path.join(DIR, found.game, size, encodeURIComponent(found.externalId));

@@ -1,6 +1,6 @@
 import { Trash2 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { deleteDeck } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
 import { LocalTime } from "@/components/local-time";

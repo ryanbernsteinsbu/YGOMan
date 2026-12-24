@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { Pages } from "@/components/pages";
 import { requireUser } from "@/core/auth";
 import { listCollection, listLocations, listVisibleLocations, PAGE_SIZE } from "@/core/collection";

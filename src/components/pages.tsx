@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import Link from "next/link";
+import { Link } from "./link";
 import type { ComponentProps } from "react";
 
 export function Pages({ page, pages, label, href }: {
