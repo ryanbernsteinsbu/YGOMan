@@ -415,6 +415,20 @@ test("going to the End Phase asks its player for effects, and ending the turn do
   expect(ended.s.turn).toBe(2);
 });
 
+test("a question that comes from a change of phase says so", async () => {
+  const d = await duel(["Scapegoat"], ["Exiled Force"]);
+  await d.act(0, "Set", "Scapegoat"); await d.end();
+  const heard: string[] = [];
+  const pass = async () => { for (; d.s.ask?.none === "Pass"; await d.go([])) heard.push(d.s.ask.text); };
+  await pass();
+  await d.go([d.find((p) => p.id === idOf("Exiled Force") && p.label === "Normal Summon")]); await d.go([0]); await pass();
+  await d.go([d.find((p) => p.phase === 3)]); await pass();
+  await d.go([d.find((p) => p.phase === 4)]); await pass();
+  await d.go([d.find((p) => p.phase === 5)]); await pass();
+  const say = (moment: string) => `${moment}: activate something?`;
+  expect([...new Set(heard)]).toEqual(["Respond?", say("Main Phase 1 is ending"), say("Battle Phase begins"), say("Battle Phase is ending"), say("Main Phase 2 is ending"), say("End Phase"), say("Draw Phase"), say("Standby Phase")]);
+});
+
 test("a chain says once that it resolves, and negated cards are marked for as long as they are", async () => {
   const d = await duel(["Effect Veiler", "Ash Blossom & Joyous Spring"], ["Exiled Force", "Pot of Greed"]);
   await d.end();

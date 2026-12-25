@@ -477,6 +477,13 @@ class Play {
     const source = ask.when || ask.kind === "turn" ? undefined : ask.source ?? this.chain.at(-1)?.id ?? this.s.doing;
     return { ...ask, ...(source && { source }) };
   }
+  /** The change of phase that a question comes from, if it does. In the Main and Battle Phases only the engine's timing tells. */
+  private phaseChange(timing = 0) {
+    if (this.chain.length) return null;
+    const { name } = board.phases[this.s.phase];
+    if (name === "Battle Phase") return timing & TIMING.battleStart ? `${name} begins` : timing & TIMING.battleEnd ? `${name} is ending` : null;
+    return !name.startsWith("Main") ? name : timing & TIMING.mainEnd ? `${name} is ending` : null;
+  }
   /** The engine's question in the app's words, or null if it isn't one for people. */
   private words(q: Question, classic: boolean): Omit<Ask, "n"> | null {
     if (!("player" in q)) return null;
@@ -504,11 +511,13 @@ class Play {
       };
       case M.SELECT_CHAIN: {
         const when = q.forced ? "must" : triggersNow(q) ? "trigger" : "respond";
-        return { ...cards({ must: "Which first?", trigger: "Trigger?", respond: this.s.phase === END && !this.chain.length ? "End Phase: activate something?" : "Respond?" }[when], q.selects.map(effect), 1, 1, q.forced ? undefined : "Pass"), when };
+        const change = this.phaseChange(Number(q.hint_timing) | Number(q.hint_timing_other));
+        return { ...cards(change ? `${change}: ${{ must: "which first?", trigger: "trigger?", respond: "activate something?" }[when]}` : { must: "Which first?", trigger: "Trigger?", respond: "Respond?" }[when], q.selects.map(effect), 1, 1, q.forced ? undefined : "Pass"), when };
       }
       case M.SELECT_EFFECTYN: {
         // A single effect that triggers now. With several, the engine asks with SELECT_CHAIN.
-        if (q.description === TRIGGERS) return { ...cards("Trigger?", [this.pick(q, { label: "Activate", nth: null })], 1, 1, "Pass"), when: "trigger" };
+        const change = this.phaseChange();
+        if (q.description === TRIGGERS) return { ...cards(change ? `${change}: trigger?` : "Trigger?", [this.pick(q, { label: "Activate", nth: null })], 1, 1, "Pass"), when: "trigger" };
         const text = this.effectText(q.description, "").replace("%ls", this.nameOf(q.code)).replace("[%ls]", `the ${this.zoneName(this.key(q))}`);
         return { source: this.idOf(q.code), ...options(text || `Use the effect of ${this.nameOf(q.code)}?`, [{ label: "Yes", id: this.idOf(q.code), uid: this.cardAt(q)?.uid, zone: this.key(q), nth: nthOf(q.description) }, { label: "No" }]) };
       }
@@ -629,6 +638,9 @@ function checkPicks(q: Question, ask: Ask, picks: number[]) {
   if (q.type === M.SELECT_TRIBUTE && picks.reduce((sum, p) => sum + (q.selects[p].release_param || 1), 0) < q.min) throw new UserError("That isn't enough to Tribute.");
   if (q.type === M.SELECT_SUM && !addsUp(totalOf(q), picks)) throw new UserError(q.select_max ? `The total has to be at least ${q.amount}, without cards that aren't needed for it.` : `The total has to be ${q.amount}.`);
 }
+
+/** Parts of TIMING_ in constant.lua. The end of the last Battle Step is where the Battle Phase starts to end. */
+const TIMING = { mainEnd: 0x4, battleStart: 0x8, battleEnd: 0x10 | 0x4000000 };
 
 /** As in EDOPro: 0x7f marks effects that trigger now, and otherwise it counts the effects that suit this moment. */
 const triggersNow = (q: { spe_count: number }) => q.spe_count === 0x7f;
