@@ -86,7 +86,7 @@ export function FieldCard({ card, materials, cards, board, draggable, onOpen, on
       <span className={`relative block w-(--cw) shadow-md transition-transform ${card.turned ? "rotate-90 max-lg:scale-75" : ""} ${mark ? MARKS[mark] : ""}`}>
         <span className={card.off ? "block brightness-60 grayscale" : "block"}>{face(card, !card.up)}</span>
         {/* Only its controller is sent the face of a set card, so they can tell theirs apart. Turned cards are shrunk to fit on small screens, but this picture isn't. */}
-        {!card.up && card.id !== null && <CardImage cardId={card.id} className={`absolute! top-1/2 left-1/2 w-[calc(var(--cw)*0.7)] -translate-1/2 lg:w-[calc(var(--cw)*0.9)] opacity-85 ${card.turned ? "max-lg:scale-[1.333]" : ""}`} />}
+        {!card.up && card.id !== null && <CardImage cardId={card.id} className={`absolute! top-1/2 left-1/2 w-[calc(var(--cw)*0.7)] -translate-1/2 lg:w-[calc(var(--cw)*0.9)] opacity-50 ${card.turned ? "max-lg:scale-[1.333]" : ""}`} />}
         {target && <Target n={target} />}
       </span>
       {card.up && (stats || card.stats) && <Stats card={card} cards={cards} board={board} />}

@@ -475,7 +475,7 @@ export function Table({ duel, table, board, tokens, status, act, guest = false, 
         {effects.map(({ entry, effect, effect: { at } }) => readKey(at).pile === "hand" && <Declared key={entry.n} n={entry.n} kind={effect.do === "negated" ? "negated" : "effect"} card={entry.ids?.[0]} className={`absolute inset-x-0 h-[calc(var(--h)*1.1)] lg:left-(--strip) ${readKey(at).seat === me ? "bottom-[calc(var(--h)*0.25)]" : "top-[calc(var(--h)*0.3)]"}`} />)}
         {ruled && <Reveal key={playback?.since} entries={log.filter((e) => e.n > since && e.effect?.do === "show" && e.ids)} />}
         {!table.alone && hand(them)}
-        <div className="relative grid grid-cols-[repeat(7,var(--w))] grid-rows-[repeat(5,var(--h))]">
+        <div className="duel-board relative grid grid-cols-[repeat(7,var(--w))] grid-rows-[repeat(5,var(--h))]">
           {([them, me] as const).flatMap((seat) => (table.alone && seat !== first ? [] : (["deck", "extra", "grave", "banished"] as const).map((pile) => pileCell(seat, pile))))}
           {slotKeys(board, me, true).map(({ key, slot }) => slotCell(key, slot.name))}
           {effects.map(({ entry, effect }) => (effect.do === "attack" ? <Strike key={entry.n} n={entry.n} board={board} from={locate(effect.at)} to={effect.to ? locate(effect.to) : { col: (board.columns - 1) / 2, row: entry.by === me ? -0.4 : board.rows - 0.6 }} />

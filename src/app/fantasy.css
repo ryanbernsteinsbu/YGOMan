@@ -124,6 +124,17 @@ html[data-theme="fantasy"] {
     --point: image-set(url("./fantasy/gauntlet-1x.png") 1x, url("./fantasy/gauntlet-2x.png") 2x) 3 2, default;
     --press: image-set(url("./fantasy/gauntlet-lit-1x.png") 1x, url("./fantasy/gauntlet-lit-2x.png") 2x) 3 2, pointer;
   }
+  /* Its finger bends while the mouse is down. */
+  &:active {
+    --point: url("./fantasy/gauntlet-bent-1x.png") 3 2, default;
+    --press: url("./fantasy/gauntlet-bent-lit-1x.png") 3 2, pointer;
+    @supports (cursor: image-set(url("./fantasy/gauntlet-1x.png") 1x) 3 2, default) {
+      --point: image-set(url("./fantasy/gauntlet-bent-1x.png") 1x, url("./fantasy/gauntlet-bent-2x.png") 2x) 3 2, default;
+      --press: image-set(url("./fantasy/gauntlet-bent-lit-1x.png") 1x, url("./fantasy/gauntlet-bent-lit-2x.png") 2x) 3 2, pointer;
+    }
+  }
+  /* Loaded ahead, or the first click would come before its picture. */
+  body::after { content: image-set(url("./fantasy/gauntlet-bent-1x.png") 1x, url("./fantasy/gauntlet-bent-2x.png") 2x) image-set(url("./fantasy/gauntlet-bent-lit-1x.png") 1x, url("./fantasy/gauntlet-bent-lit-2x.png") 2x); position: fixed; visibility: hidden; pointer-events: none; }
   &, button, label, select, summary, .cursor-default { cursor: var(--point); }
   :is(a[href], button:not(:disabled), select:not(:disabled), summary, label:has(input:not(:disabled)), input:is([type="checkbox"], [type="radio"], [type="range"]), .cursor-pointer):not(.cursor-grab, .cursor-col-resize, .cursor-default) { cursor: var(--press); }
 
@@ -141,6 +152,15 @@ html[data-theme="fantasy"] {
   /* Lines are silver barbs on a wire. */
   .border-b:not(.panel, header), .divide-y > :not(:last-child) { border-color: transparent; border-image: url("./fantasy/rule.webp") 100% 0 / 0 0 6px / 0 0 3px round; }
   .border-t { border-color: transparent; border-image: url("./fantasy/rule.webp") 100% 0 / 6px 0 0 / 3px 0 0 round; }
+
+  /* The duel table is the top of a stone plinth, seen a little from the front. The hand lies over its foot. */
+  .duel-board::before {
+    --unit: 1px; content: ""; position: absolute; z-index: -1; inset: calc(var(--unit) * -12) calc(var(--unit) * -12) calc(var(--unit) * -61); pointer-events: none;
+    border: solid transparent; border-width: calc(var(--unit) * 12) calc(var(--unit) * 12) calc(var(--unit) * 56);
+    border-image: url("./fantasy/plinth.webp") 96 96 128 / calc(var(--unit) * 48) calc(var(--unit) * 48) calc(var(--unit) * 64) round;
+    background: radial-gradient(ellipse at 50% 40%, rgb(190 198 212 / 0.24), rgb(120 126 138 / 0.1) 75%), url("./fantasy/slab.webp") 0 0 / 256px; background-clip: padding-box; filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.85));
+  }
+  @media (width < 64rem) { .duel-board { margin-bottom: 40px; &::before { --unit: 0.66px; } } }
 
   /* Zones of the duel table: blind windows in a stone slab. What can be chosen is lit. */
   .slot {
