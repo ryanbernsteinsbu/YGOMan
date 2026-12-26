@@ -27,6 +27,8 @@ export interface Duelist {
   lost?: boolean;
   /** In automatic duels: when to ask if they want to respond. */
   respond?: Respond;
+  /** Only when testing alone: every game starts with the first cards of the deck in hand. */
+  stacked?: boolean;
 }
 type Row = typeof duel.$inferSelect;
 /** What people see never needs the engine's part, which grows with every answer. */
@@ -116,7 +118,7 @@ const begin = async (tx: Db, row: Pick<Row, "game" | "automatic">, players: Duel
     parts[1].main = nobody.flatMap((id) => ids.get(id) ?? []);
   }
   const chooser: Seat | null = isSolo(players) ? 0 : players[0].lost ? 0 : players[1].lost ? 1 : null;
-  const state = startDuel(boardOf(row), [parts[0], parts[1]], chooser, Date.now());
+  const state = startDuel(boardOf(row), [{ ...parts[0], stacked: players[0].stacked }, parts[1]], chooser, Date.now());
   if (row.automatic) {
     state.ruled = true;
     // The scripts of these cards do what today's text says. Only their player is told that they have them.
@@ -131,7 +133,7 @@ const begin = async (tx: Db, row: Pick<Row, "game" | "automatic">, players: Duel
 };
 
 /** Opens a table with your deck: to test alone, against a second deck if you like, or to wait for a friend. */
-export async function createDuel(db: Db, me: DuelViewer, input: { deck: number; format: string | null; solo: boolean; against: number | null; friend: string | null; automatic?: boolean }) {
+export async function createDuel(db: Db, me: DuelViewer, input: { deck: number; format: string | null; solo: boolean; against: number | null; friend: string | null; automatic?: boolean; stacked?: boolean }) {
   const { format, automatic = false } = input;
   const { game, deck } = await readDeck(db, me.id, input.deck, format);
   if (automatic) await checkRules(db, game, deck);
@@ -141,7 +143,7 @@ export async function createDuel(db: Db, me: DuelViewer, input: { deck: number; 
     const second = input.against === null ? null : await readDeck(db, me.id, input.against, format);
     if (second && second.game !== game) throw new UserError("Both decks have to be for the same game.");
     if (automatic && second) await checkRules(db, game, second.deck);
-    const players: Duelist[] = [player, { ...player, name: second ? "Opponent" : "Nobody", deck: second?.deck ?? null }];
+    const players: Duelist[] = [{ ...player, stacked: input.stacked }, { ...player, name: second ? "Opponent" : "Nobody", deck: second?.deck ?? null }];
     await db.transaction(async (tx) => { await tx.insert(duel).values({ token, hostId: me.id, game, format, automatic, players, ...await begin(tx, { game, automatic }, players) }); });
     return token;
   }

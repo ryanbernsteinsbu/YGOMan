@@ -1,9 +1,10 @@
 "use client";
 
-import { ChartPie, Copy, Download, FlagOff, FlaskConical, Import, Layers, Redo2, RefreshCw, Shapes, Share2, Trash2, Undo2, WandSparkles, X } from "lucide-react";
+import { ChartPie, Copy, Download, FlagOff, FlaskConical, Import, Layers, ListOrdered, Redo2, RefreshCw, Shapes, Share2, Shuffle, Trash2, Undo2, WandSparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type DragEvent, type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { cardsForFormat, createDuel, readDeckList, shareDeck, writeDeckList } from "@/app/actions";
+import { Menu, Popup } from "@/app/duel/[token]/popup";
 import { CardImage } from "@/components/card-image";
 import { carryCard, prepareDrag } from "@/components/drag-card";
 import { ListInput, type ListFormatInfo, saveListText } from "@/components/list-text";
@@ -63,6 +64,8 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, automatic = 
   const [searching, setSearching] = useState(false);
   const [spotlight, setSpotlight] = useState<string | null>(null);
   const [hand, setHand] = useState<number[] | null>(null);
+  /** Where the Test button is, while it asks which hand to start with. */
+  const [testing, setTesting] = useState<DOMRect | null>(null);
   const [importing, setImporting] = useState(false);
   const [breakdown, setBreakdown] = useState(false);
   const [listText, setListText] = useState("");
@@ -146,8 +149,8 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, automatic = 
   const used = (zones: DeckDoc["zones"]) => Object.fromEntries(game.zones.map((z) => [z.id, z.any ? [] : zones[z.id] ?? []]));
 
   // Saved first, because the duel reads the deck from the server.
-  const test = () => { setMessage(null); server.run(
-    async () => (await saving.save()) ? createDuel({ deck: deck.id, format: rules, solo: true, against: null, friend: null, automatic }) : { ok: false, error: "Your latest changes couldn't be saved, so they can't be tested yet." },
+  const test = (stacked: boolean) => { setMessage(null); server.run(
+    async () => (await saving.save()) ? createDuel({ deck: deck.id, format: rules, solo: true, against: null, friend: null, automatic, stacked }) : { ok: false, error: "Your latest changes couldn't be saved, so they can't be tested yet." },
     (token) => router.push(`/duel/${token}`),
   ); };
 
@@ -276,7 +279,7 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, automatic = 
               {!readOnly && <button className="btn" disabled={!total} title="Guesses flags for cards that have none" onClick={suggestFlags}><WandSparkles />Suggest flags</button>}
               <button className="btn" disabled={!main.length} aria-expanded={breakdown} onClick={() => setBreakdown(!breakdown)}><ChartPie />{breakdown ? "Hide breakdown" : "Breakdown"}</button>
               {game.handSize > 0 && <button className="btn" disabled={main.length < game.handSize} onClick={() => setHand(drawHand(main, game.handSize))}><Layers />Draw {game.handSize}</button>}
-              {canDuel && <button className="btn" disabled={!main.length || server.pending} title="Opens the duel table with this deck and no opponent" onClick={test}><FlaskConical />Test</button>}
+              {canDuel && <button className="btn" disabled={!main.length || server.pending} title="Opens the duel table with this deck and no opponent" aria-haspopup="dialog" onClick={(e) => setTesting(e.currentTarget.getBoundingClientRect())}><FlaskConical />Test</button>}
               {!readOnly && <button className="btn" aria-expanded={importing} onClick={() => setImporting(!importing)}><Import />Import</button>}
               {lists.map((l) => <button key={l.id} className="btn" disabled={!total || server.pending} onClick={() => exportList(l)}>{l.extension ? <Download /> : <Copy />}{l.extension ? "Download" : "Copy"} {l.name}</button>)}
               {!readOnly && <button className="btn" disabled={!total || server.pending} onClick={share}><Share2 />Share</button>}
@@ -391,6 +394,11 @@ export function DeckBuilder({ deck, viewing, gameId, game, canDuel, automatic = 
           }}
           onFlags={(flags) => edit((d) => setFlags(d, open.card.id, flags))}
         />
+      )}
+      {testing && (
+        <Popup at={testing} title="Start with" onClose={() => setTesting(null)}>
+          <Menu done={() => setTesting(null)} groups={[{ items: [{ label: "A random hand", icon: Shuffle, run: () => test(false) }, { label: `The first ${game.handSize} cards`, icon: ListOrdered, run: () => test(true) }] }]} />
+        </Popup>
       )}
       {hand && <Hand showIcons={showIcons} cards={hand.map((id) => cards[id])} onDraw={() => setHand(drawHand(main, game.handSize))} onClose={() => setHand(null)} />}
     </div>

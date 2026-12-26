@@ -20,6 +20,16 @@ function game(alone = false) {
 const play = (name: string) => board.plays.findIndex((p) => p.name === name);
 const total = (s: DuelState) => Object.values(s.zones).flat().filter((c) => !c.token).length;
 
+test("a stacked deck starts with its first 5 cards in hand, and the rest is shuffled", () => {
+  const start = startDuel(board, [{ ...deck(1), stacked: true }, deck(1001)], 0, 0, seeded(4));
+  const s = playDuel(start, board, 0, { do: "first", first: true });
+  const ids = (key: string) => s.zones[key].map((c) => c.id);
+  expect(ids("0:hand").sort((a, b) => a - b)).toEqual(range(1, 5));
+  expect(ids("0:deck")).not.toEqual(range(6, 35));
+  expect(ids("0:deck").sort((a, b) => a - b)).toEqual(range(6, 35));
+  expect(new Set(Object.values(s.zones).flat().map((c) => c.uid)).size).toBe(110);
+});
+
 test("a game starts with 5 cards each, after the winner of the toss has chosen", () => {
   const start = startDuel(board, [deck(1), deck(1001)], 1);
   expect(start.zones["0:hand"]).toEqual([]);

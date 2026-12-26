@@ -126,7 +126,7 @@ export const createDraft = async (cubeId: number) => run(Id, cubeId, async (me, 
     if (cube) after(() => warmImages(db, allIds(cube.doc)).catch(console.error)); // nobody waits for this
     return token;
   });
-const NewDuel = z.object({ deck: Id, format: z.string().max(20).nullable(), solo: z.boolean(), against: Id.nullable(), friend: z.string().max(100).nullable(), automatic: z.boolean() });
+const NewDuel = z.object({ deck: Id, format: z.string().max(20).nullable(), solo: z.boolean(), against: Id.nullable(), friend: z.string().max(100).nullable(), automatic: z.boolean(), stacked: z.boolean().optional() });
 export const createDuel = async (input: z.infer<typeof NewDuel>) => run(NewDuel, input, async (me, v) => {
     const token = await openDuel(db, { id: me, name: (await requireUser()).name }, v);
     const picked = await Promise.all([v.deck, v.against].map((id) => (id === null ? null : decks.getDeck(db, me, id))));

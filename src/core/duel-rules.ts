@@ -233,7 +233,12 @@ type MoveOf<K extends DuelMove["do"]> = Extract<DuelMove, { do: K }>;
 
 const MAX_LOG = 300;
 
-export interface DuelDeck { main: number[]; extra: number[] }
+export interface DuelDeck {
+  main: number[];
+  extra: number[];
+  /** The first hand is the first cards of `main`, in place of random ones. */
+  stacked?: boolean;
+}
 
 /** Shuffles both decks. Nobody has a hand yet, because whoever goes first is chosen without seeing one. If `known` is null, dice decide who chooses. */
 export function startDuel(board: DuelBoard, decks: [DuelDeck, DuelDeck], known: Seat | null, start = 0, random = Math.random): DuelState {
@@ -248,7 +253,9 @@ export function startDuel(board: DuelBoard, decks: [DuelDeck, DuelDeck], known: 
   for (const seat of [0, 1] as const) {
     const pile = (ids: number[], home: DuelCard["home"]) => ids.map((id): DuelCard => ({ uid: 0, id, owner: seat, by: seat, home, up: false, turned: false, counters: 0 }));
     for (const name of PILES) s.zones[keyOf(seat, name)] = [];
-    s.zones[keyOf(seat, "deck")] = mix(s, pile(decks[seat].main, "deck"), random);
+    const main = pile(decks[seat].main, "deck");
+    const top = main.splice(0, decks[seat].stacked ? board.hand : 0).map((card) => ({ ...card, uid: s.nextUid++ }));
+    s.zones[keyOf(seat, "deck")] = [...top, ...mix(s, main, random)];
     s.zones[keyOf(seat, "extra")] = pile(decks[seat].extra, "extra").map((card) => ({ ...card, uid: s.nextUid++ }));
   }
   for (const roll of rolls) for (const by of [0, 1] as const) s.log.push({ n: ++s.logged, by, text: `rolls a die: ${roll[by]}` });

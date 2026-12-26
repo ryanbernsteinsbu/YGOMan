@@ -113,6 +113,19 @@ test("testing alone: against nobody the turn comes back by itself, and another d
   expect((await view(table, ann)).table).toMatchObject({ winner: 1, ask: null });
 });
 
+test("testing alone with the first cards of the deck: the rules deal exactly those, in every game", async () => {
+  const [first] = await db.select().from(card).where(eq(card.externalId, "32274490"));
+  const [other] = await db.select().from(card).where(eq(card.externalId, "69140098"));
+  const zones = { main: [...Array(5).fill(first.id), ...Array(35).fill(other.id)], extra: [], side: [] };
+  const deck = await createDeck(db, ann.id, "ygo", "Stacked", "deck", { format: "tcg", pointCap: 0, flags: {}, zones });
+  const table = await createDuel(db, ann, { deck, format: null, solo: true, against: null, friend: null, automatic: true, stacked: true });
+  for (let game = 0; game < 2; game++) {
+    await actInDuel(db, ann, table, { type: "move", as: 0, move: { do: "first", first: true } });
+    expect((await view(table, ann)).table!.zones["0:hand"].cards.map((c) => c.id)).toEqual(Array(5).fill(first.id));
+    await actInDuel(db, ann, table, { type: "again" });
+  }
+});
+
 test("a player is told which of their cards follow today's text instead of the format's", async () => {
   const [elf] = await db.select().from(card).where(eq(card.externalId, "69140098"));
   await db.update(card).set({ formats: { ...elf.formats, tcg: { limit: 3, note: "Worked differently." } } }).where(eq(card.id, elf.id));
