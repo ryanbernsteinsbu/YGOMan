@@ -44,3 +44,6 @@ next-env.d.ts
 /.data/
 
 !.env.example
+
+# Design notes that stay on this computer
+/docs/upgrade-draft.md
